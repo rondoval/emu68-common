@@ -1,3 +1,34 @@
+# Release notes - emu68-common 2.7.0
+
+Changes since 2.6.0.
+
+---
+
+## New APIs
+
+- **`bitops.h`: atomic bit operations** on a word that several tasks change:
+  `set_bit()`, `clear_bit()`, `test_and_set_bit()`, `test_and_clear_bit()` and
+  `test_bit()`, with Linux's names and arguments. Each change is one `bset` or
+  `bclr`, which no task switch or interrupt splits on the one 68k, and the
+  `test_and_*` forms take the old value from the same instruction. Written in C,
+  a test-and-change is a read and a separate write, and a bit another task changed
+  in between was lost. They come from `nvme.device`, which used them first.
+  m68k only.
+- **`bitcheck`** (`tools/`, not installed) proves them on every bit, under vamos
+  in `tests/run.sh host` or on an Amiga.
+
+
+## Fixes
+
+- **`reset_guard_remove()` refuses while a reset is under way:** once the
+  keyboard's warning has come, or `ColdReboot()` has entered the guard, it
+  returns FALSE and the device stays resident. An expunge during a
+  `C:Reboot` used to unhook the guard and let the driver free itself while
+  the rebooting task was still running its `prepare()`. `struct reset_guard`
+  grew by a byte, so drivers that embed it are rebuilt.
+
+---
+
 # Release notes - emu68-common 2.6.0
 
 Changes since 2.5.0.

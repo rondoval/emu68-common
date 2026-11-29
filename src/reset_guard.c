@@ -48,6 +48,7 @@ static void reset_guard_run_prepare(struct reset_guard *rg)
  * Runs prepare, then chains to the previous vector — never returns. */
 static void reset_guard_coldreboot_entry(struct reset_guard *rg asm("a1"))
 {
+	rg->rg_Resetting = 1; /* first: an expunge from here on keeps the code prepare() runs */
 	reset_guard_run_prepare(rg);
 
 	APTR fn = rg->rg_OldColdReboot;
@@ -80,6 +81,7 @@ static void reset_guard_send_done(struct reset_guard *rg)
  * then done. */
 static void reset_guard_kbd_handler(struct reset_guard *rg asm("a1"))
 {
+	rg->rg_Resetting = 1; /* the driver is quiescing, inline or deferred: no expunge */
 	if (rg->rg_Defer)
 	{
 		rg->rg_Defer(rg->rg_User);
@@ -230,6 +232,10 @@ BOOL reset_guard_remove(struct reset_guard *rg)
 {
 	if (!rg->rg_DeviceOpen)
 		return TRUE;
+	/* A reset under way may still be running the driver's prepare() or
+	 * waiting for its quiesce: the device stays until the reset. */
+	if (rg->rg_Resetting)
+		return FALSE;
 	struct ExecBase *SysBase = rg->rg_SysBase;
 
 	if (rg->rg_Trampoline)

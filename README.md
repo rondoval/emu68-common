@@ -50,6 +50,10 @@ Proves `memmove` byte for byte on m68k: every length to 300 with every gap to 14
 
 Proves `prefs.h` and `strfit()` on m68k: what each value comes to, the ends of a number's range, a real file read a line at a time, and that a bare Task gets nothing. Not installed. Runs on an Amiga, or on the host with `vamos -C 68040 -m 4096 prefscheck`. RC 0 when everything held, else RC 10 and each failure.
 
+## bitcheck (`tools/`)
+
+Proves `bitops.h` on m68k: every operation on every bit of a word, with the bit number in a register and as an immediate, against the same change made with a C mask, and the words on either side untouched. Not installed. Runs on an Amiga, or on the host with `vamos -C 68040 bitcheck`. RC 0 when everything held, else RC 10 and each failure.
+
 ## Test harness (`testing/`, `tests/`)
 
 What the stack's test suites share, so that no component carries its own copy (`testing/README.md`):
@@ -58,7 +62,7 @@ What the stack's test suites share, so that no component carries its own copy (`
 - **`Emu68Common::kv`** (`<emu68test/kv.h>`): the `key=value` output grammar of a test program on the Amiga.
 - **`Emu68Common::logic`** (`<emu68test/logic.h>`) and `emu68_logic_program()`: a component's own sources built as an m68k program and run on the host under vamos, on fake exec and utility bases.
 
-`tests/run.sh host` tests the harness itself and runs `memcheck` and `prefscheck` under vamos; it needs no Amiga, only the stack built once. `testing/README.md` says how a component starts a suite on it.
+`tests/run.sh host` tests the harness itself and runs `memcheck`, `prefscheck` and `bitcheck` under vamos; it needs no Amiga, only the stack built once. `testing/README.md` says how a component starts a suite on it.
 
 ## emu68check (`tools/`)
 
@@ -78,6 +82,7 @@ The remaining headers are small, mostly inline helpers shared by the drivers. Ea
 |---|---|
 | `types.h` | Fixed-width integer types (`u8`–`u64`, `s8`–`s64`), little-endian MMIO types (`__le8`–`__le64`), `dma_addr_t`, and `likely()`/`unlikely()` branch hints. |
 | `bits.h` | Bit and alignment helpers: `ALIGN_UP`, `DIV_CEIL`, `BIT()`, mask extract/insert/update, `log2_floor_u32/u64`, `round_up_pow2_u32/u64`, and `u64` hi/lo splits. |
+| `bitops.h` | Atomic bit operations on a word several tasks change: `set_bit`, `clear_bit`, `test_and_set_bit`, `test_and_clear_bit` (each one `bset`/`bclr`, which no task switch or interrupt splits on the one 68k) and `test_bit`. Linux's names and arguments. m68k only (inline asm). |
 | `byteorder.h` | Endianness conversion macros (`le16`/`le32`/`le64`, `be16`/`be32`/`be64`) between the CPU's byte order and device data; correct on the big-endian m68k and on a little-endian host. |
 | `barrier.h` | `emu68_barrier()` — the Emu68 NOP-becomes-`dsb sy` trick; a batch terminator for `cache_ops.h` and an MMIO ordering barrier for `iomem.h`. |
 | `iomem.h` | MMIO accessors — `mmio_read{8,16,32}` / `mmio_write{8,16,32}` (each followed by a barrier) plus read-modify-write helpers (`mmio_update/clear/set`), `mmio_poll_timeout()` (poll a register until masked-match, device-gone, or timeout), and the `mmio_read32_relaxed` / `mmio_write32_relaxed` pair without the barrier, for batches the caller closes with one explicit `emu68_barrier()`. |

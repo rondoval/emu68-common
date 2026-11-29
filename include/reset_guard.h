@@ -57,8 +57,12 @@
  * Keyboard).  The guard's handler is at 0; PFS3's, for one, at -32.
  *
  * Install once at device init; reset_guard_remove() is for expunge only
- * and fails if the ColdReboot vector was re-patched by someone else — the
- * device must then stay resident.
+ * and fails if the ColdReboot vector was re-patched by someone else, or once
+ * a reset has started (the keyboard's warning, or a ColdReboot() that may
+ * still be running the driver's prepare()) — the device must then stay
+ * resident.  The few instructions between a ColdReboot() caller's jump into
+ * the stub and the guard marking the reset stay open: an expunge can only
+ * land there by preempting that caller.
  */
 
 #include <exec/types.h>
@@ -86,6 +90,7 @@ struct reset_guard
     APTR rg_OldColdReboot;
     volatile UBYTE rg_Prepared;    /* prepare() has run, or a deferred driver has quiesced */
     volatile UBYTE rg_DoneSent;    /* KBD_RESETHANDLERDONE has been sent */
+    volatile UBYTE rg_Resetting;   /* a reset has started (keyboard warning or ColdReboot); remove refuses */
     BOOL rg_DeviceOpen;            /* keyboard.device is open on rg_AddIO */
 };
 

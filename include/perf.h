@@ -30,6 +30,13 @@
  *   do_stage();
  *   PERF_ADD(&unit->mu_Perf, MYP_STAGE, t0);
  *
+ * Sampled probes, PERF_T0_IF/PERF_ADD_IF, time a stage only while a condition
+ * holds: for a path too hot to time on every pass, since each get_time() is
+ * an uncached read of the SoC timer (about half a microsecond on a CM4). The
+ * condition is evaluated by both probes, so it must not change between them.
+ * PERF_ADD_HIST_IF closes such a probe and also bins the stage's time in a
+ * perf_hist (below).
+ *
  * Counters are plain read-modify-write: each hot slot is expected to have a
  * single writer task, on the 68k each update is one instruction, and a race
  * would only lose a sample — no locking is worth it here.
@@ -60,7 +67,8 @@ struct perf {
 
 #include <timing.h>
 
-static inline void perf_add(struct perf *pf, u32 slot, u32 t0)
+/* Returns the stage's time, in µs, for PERF_ADD_HIST_IF to bin. */
+static inline u32 perf_add(struct perf *pf, u32 slot, u32 t0)
 {
 	u32 dt = get_time() - t0;
 	struct perf_counter *c = &pf->pf_slots[slot];
@@ -68,15 +76,20 @@ static inline void perf_add(struct perf *pf, u32 slot, u32 t0)
 	c->pc_sum_us += dt;
 	if (dt > c->pc_max_us)
 		c->pc_max_us = dt;
+	return dt;
 }
 
 #define PERF_T0(var)            u32 var = get_time()
 #define PERF_ADD(pf, slot, var) perf_add((pf), (u32)(slot), (var))
+#define PERF_T0_IF(var, cond)            u32 var = (cond) ? get_time() : 0
+#define PERF_ADD_IF(pf, slot, var, cond) do { if (cond) perf_add((pf), (u32)(slot), (var)); } while (0)
 
 #else /* !PROFILE */
 
 #define PERF_T0(var)            do {} while (0)
 #define PERF_ADD(pf, slot, var) do {} while (0)
+#define PERF_T0_IF(var, cond)            do { (void)(cond); } while (0)
+#define PERF_ADD_IF(pf, slot, var, cond) do { (void)(cond); } while (0)
 
 #endif /* PROFILE */
 
@@ -122,10 +135,14 @@ static inline void perf_hist_add(struct perf_hist *ph, u32 value)
 }
 
 #define PERF_HIST_ADD(ph, value) perf_hist_add((ph), (u32)(value))
+/* PERF_ADD_IF that also bins the stage's time, in µs, in the histogram ph */
+#define PERF_ADD_HIST_IF(pf, slot, var, cond, ph) \
+	do { if (cond) perf_hist_add((ph), perf_add((pf), (u32)(slot), (var))); } while (0)
 
 #else /* !PROFILE */
 
 #define PERF_HIST_ADD(ph, value) do {} while (0)
+#define PERF_ADD_HIST_IF(pf, slot, var, cond, ph) do { (void)(cond); } while (0)
 
 #endif /* PROFILE */
 

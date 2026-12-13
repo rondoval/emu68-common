@@ -30,7 +30,7 @@ CONTAINER_ROOT = "/work/"   # the stack checkout inside the build container (scr
 def unavailable() -> str | None:
     """Why logic programs cannot run on this host, or None when they can."""
     if shutil.which(VAMOS) is None:
-        return "vamos is not installed (pipx install amitools)"
+        return "vamos is not installed (pipx install 'amitools[vamos]')"
     return None
 
 

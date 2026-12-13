@@ -1,3 +1,22 @@
+# Release notes - emu68-common 2.8.0
+
+Changes since 2.7.0.
+
+---
+
+## New APIs
+
+- **`perf.h`: sampled probes** for a path too hot to time on every pass, where
+  reading the timer, about half a microsecond on a CM4, would distort the
+  result. `PERF_T0_IF()` and `PERF_ADD_IF()` time a stage only while a condition
+  holds, such as a flag the driver sets on every Nth pass;
+  `PERF_ADD_HIST_IF()` also bins the stage's time in a `perf_hist`. Both ends of
+  a probe evaluate the condition, so it must not change between them. Like the
+  other probes, they time nothing below the `PROFILE` tier. Existing probes are
+  unchanged.
+
+---
+
 # Release notes - emu68-common 2.7.0
 
 Changes since 2.6.0.

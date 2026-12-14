@@ -1,3 +1,20 @@
+# Release notes - emu68-common 2.9.0
+
+Changes since 2.8.0.
+
+---
+
+## New APIs
+
+- **`devtree.h`: `DT_IsCompatible()`** tells whether a device-tree node is
+  compatible with a name. A node's `compatible` property is a list of strings,
+  most specific first, such as `"brcm,bcm2711-gpio", "brcm,bcm2835-gpio"`, and
+  the call matches any whole entry. A driver that compared the property as one
+  string saw only the first entry, so it missed a node that names its chip
+  second.
+
+---
+
 # Release notes - emu68-common 2.8.0
 
 Changes since 2.7.0.

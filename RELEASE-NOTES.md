@@ -1,3 +1,32 @@
+# Release notes - emu68-common 2.9.0
+
+Changes since 2.8.0.
+
+---
+
+## New APIs
+
+- **`devtree.h`: `DT_IsCompatible()`** tells whether a device-tree node is
+  compatible with a name. A node's `compatible` property is a list of strings,
+  most specific first, such as `"brcm,bcm2711-gpio", "brcm,bcm2835-gpio"`, and
+  the call matches any whole entry. A driver that compared the property as one
+  string saw only the first entry, so it missed a node that names its chip
+  second.
+- **`bcm_gpio.h`: `gpioSetPullBcm2835()`** sets a pin's pull resistor on the
+  BCM2835 family (Pi 3, CM3, Zero 2 W and older), which does it through
+  different registers than the BCM2711. No driver uses it yet and it has not
+  run on such a board.
+
+## Fixes
+
+- **`gpioSetPull()` changes the pull resistor.** The register block in
+  `bcm_gpio.h` was 24 bytes short before the BCM2711's pull registers, so the
+  call wrote reserved registers and every pin kept the pull the Pi's firmware
+  had given it. `genet.device`, which sets the pulls of its management pins
+  this way, is affected and is rebuilt.
+
+---
+
 # Release notes - emu68-common 2.8.0
 
 Changes since 2.7.0.

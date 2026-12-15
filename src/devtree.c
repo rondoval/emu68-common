@@ -11,6 +11,7 @@
 #include <byteorder.h>
 #include <debug.h>
 #include <devtree.h>
+#include <strutil.h>
 
 u64 DT_GetNumber(const __be32 *ptr, u32 cells)
 {
@@ -28,6 +29,26 @@ u32 DT_GetPropertyValueULONG(APTR DeviceTreeBase, APTR key, const char *propname
 	APTR p = DT_FindProperty(key, (CONST_STRPTR)propname);
 
 	return DT_GetPropLen(p) >= sizeof(__be32) ? be32(*(const __be32 *)DT_GetPropValue(p)) : def_val;
+}
+
+BOOL DT_IsCompatible(APTR DeviceTreeBase, APTR key, CONST_STRPTR name)
+{
+	APTR p = DT_FindProperty(key, (CONST_STRPTR) "compatible");
+	const char *list = DT_GetPropValue(p);
+	const u32 len = DT_GetPropLen(p);
+
+	for (u32 pos = 0; pos < len;)
+	{
+		u32 size = 0;
+
+		while (pos + size < len && list[pos + size] != '\0')
+			size++;
+		/* Only an entry that ends inside the property is a string */
+		if (pos + size < len && strcmp(list + pos, (const char *)name) == 0)
+			return TRUE;
+		pos += size + 1;
+	}
+	return FALSE;
 }
 
 /*

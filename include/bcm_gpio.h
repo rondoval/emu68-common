@@ -58,11 +58,24 @@ extern "C"
 		u32 GPAREN[2]; // 0x7C-0x80 GPIO Pin Async Rising Edge Detect Enable
 		u32 RESERVED9;
 		u32 GPAFEN[2]; // 0x88-0x8C GPIO Pin Async Falling Edge Detect Enable
-		u32 RESERVED10[15];
-		u32 GPIO_PUP_PDN_CNTRL_REG[4]; // 0xe4-0xf0 GPIO Pull Up/Down Control
+		u32 RESERVED10;
+		u32 GPPUD;       // 0x94 BCM2835 only: GPIO Pull Up/Down Enable
+		u32 GPPUDCLK[2]; // 0x98-0x9C BCM2835 only: GPIO Pull Up/Down Enable Clock
+		u32 RESERVED11[17];
+		u32 GPIO_PUP_PDN_CNTRL_REG[4]; // 0xe4-0xf0 BCM2711 only: GPIO Pull Up/Down Control
 	} tGpioRegs;
 
+	/*
+	 * The two SoC families set a pin's pull resistor through different registers; the
+	 * rest of the block is the same.  Pick the call by the pin controller's "compatible":
+	 *
+	 *   "brcm,bcm2711-gpio" (Pi 4, CM4)                  gpioSetPull()
+	 *   "brcm,bcm2835-gpio" (Pi 3, CM3, Zero 2 W, older) gpioSetPullBcm2835()
+	 *
+	 * The wrong one writes registers the SoC does not have and changes no pull.
+	 */
 	void gpioSetPull(tGpioRegs *pGpio, u8 index, tGpioPull ePull);
+	void gpioSetPullBcm2835(tGpioRegs *pGpio, u8 index, tGpioPull ePull); /* waits about 4 us */
 	void gpioSetAlternate(tGpioRegs *pGpio, u8 index, tGpioAlternativeFunction eAlternativeFunction);
 	void gpioSetLevel(tGpioRegs *pGpio, u8 index, u8 state);
 

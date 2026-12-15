@@ -28,6 +28,15 @@ u64 DT_GetNumber(const __be32 *ptr, u32 cells);
 /* The first cell of a property of @key, in CPU order; @def_val if it is missing or shorter than a cell. */
 u32 DT_GetPropertyValueULONG(APTR DeviceTreeBase, APTR key, const char *propname, u32 def_val);
 
+/*
+ * Whether a node is compatible with @name: its "compatible" property is a list
+ * of strings, most specific first (the Pi 4's GPIO: "brcm,bcm2711-gpio", then
+ * "brcm,bcm2835-gpio"), and any whole entry may match.  Comparing the property
+ * as one string sees only the first entry.  FALSE if the node has no such
+ * property; an entry cut off by the end of the property matches nothing.
+ */
+BOOL DT_IsCompatible(APTR DeviceTreeBase, APTR key, CONST_STRPTR name);
+
 /* The path an entry of /aliases names; NULL if there is no such alias. */
 CONST_STRPTR DT_GetAlias(APTR DeviceTreeBase, CONST_STRPTR alias);
 

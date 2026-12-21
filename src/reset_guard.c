@@ -117,6 +117,11 @@ void reset_guard_done(struct reset_guard *rg)
 	reset_guard_send_done(rg);
 }
 
+void reset_guard_ack(struct reset_guard *rg)
+{
+	reset_guard_send_done(rg);
+}
+
 /* Submit a keyboard.device command on the signal-less port and busy-poll
  * for completion (DoIO/WaitIO need a signal).  Install/expunge context
  * only; both commands are documented to complete immediately. */

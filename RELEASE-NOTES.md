@@ -1,3 +1,22 @@
+# Release notes - emu68-common 2.10.0
+
+Changes since 2.9.0.
+
+---
+
+## New APIs
+
+- **`reset_guard.h`: `reset_guard_ack()`** reports a deferred keyboard reset as
+  done without marking the driver quiesced, so a `ColdReboot()` that follows
+  still runs its `prepare()`. Ctrl-Amiga-Amiga on a USB keyboard takes that
+  route: Neptune's hid.class and bootkeyboard.class run keyboard.device's reset
+  handlers themselves and then call `ColdReboot()`, which restarts the 68k
+  alone. A driver that answered the keyboard with `reset_guard_done()` at once,
+  counting on the whole Pi to restart, skipped its quiesce there.
+  `vchiq.device` did, and is rebuilt.
+
+---
+
 # Release notes - emu68-common 2.9.0
 
 Changes since 2.8.0.

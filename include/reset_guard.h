@@ -45,12 +45,16 @@
  * It must do so well inside the keyboard's 10 s.  defer() runs in interrupt
  * context (set state, Signal()); the ColdReboot path is not affected.
  *
- * Ctrl-Amiga-Amiga always restarts the whole Pi (the housekeeper's
- * watchdog reset), VPU and PCIe included, so on that path nothing a driver
- * stops matters to the next session: only data still on its way to a drive
- * does.  A driver whose prepare() only stops DMA or a link may report done
- * at once there: a defer() that calls reset_guard_done().  The ColdReboot
- * path restarts the 68k alone; there the quiesce is what protects RAM.
+ * Ctrl-Amiga-Amiga on the Amiga's keyboard restarts the whole Pi (the
+ * housekeeper's watchdog reset), VPU and PCIe included, so on that path
+ * nothing a driver stops matters to the next session: only data still on its
+ * way to a drive does.  The ColdReboot path restarts the 68k alone; there the
+ * quiesce is what protects RAM.  The two paths also come one after the other:
+ * a USB keyboard's class (Neptune's hid.class and bootkeyboard.class) runs
+ * keyboard.device's reset handlers itself on Ctrl-Amiga-Amiga, waits, and
+ * then calls ColdReboot().  A driver whose prepare() only stops DMA or a link
+ * may report the keyboard path done at once with a defer() that calls
+ * reset_guard_ack(), which leaves prepare() to that ColdReboot().
  *
  * keyboard.device runs its handlers in priority order, and allows only
  * software-interrupt priorities for them (-32, -16, 0, 16, 32; RKM Devices,
@@ -111,6 +115,15 @@ void reset_guard_set_defer(struct reset_guard *rg, reset_guard_defer_t defer);
  * ColdReboot() afterwards does not repeat it.  Task or interrupt context.
  */
 void reset_guard_done(struct reset_guard *rg);
+
+/*
+ * reset_guard_ack - report a deferred keyboard reset as done, prepare() not run.
+ * Sends KBD_RESETHANDLERDONE once, as reset_guard_done() does, but a
+ * ColdReboot() afterwards still runs prepare().  For a driver whose quiesce
+ * matters only when the 68k restarts alone (see above).  Task or interrupt
+ * context.
+ */
+void reset_guard_ack(struct reset_guard *rg);
 
 /*
  * reset_guard_can_wait - TRUE when the calling context may Wait(): a task,

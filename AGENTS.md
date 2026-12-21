@@ -33,10 +33,12 @@ sink and is exported to every consumer via the installed
 EMU68_CONFIGURE_ARGS="-DEMU68_DEBUG_BACKEND=serial" ./scripts/docker-build.sh
 ```
 
-- `pistorm` — `RawDoFmt` + `putch` → magic `0xdeadbeef` (Emu68 trap). ROM-able.
-- `serial`  — `RawDoFmt` + `putch` → `debug.lib` `KPutChar` (AmigaOS serial @ 9600).
-  Links `debug.lib` (a 4-byte `_SysBase` `.bss`) → **not** ROM-able.
-- `off`     — logging compiled out.
+- `pistorm`: `fmt_vformat` writes each character to the magic `0xdeadbeef` (Emu68 trap).
+- `serial`: `fmt_vformat` hands each character to Exec `RawPutChar`, the `kprintf` path
+  (the serial port, or Sashimi and the like). It reads SysBase from address 4.
+- `off`: logging compiled out.
+
+All three are ROM-able: neither sink links anything beyond `libcommon.a`.
 
 On top of the sink, `EMU68_TIER` (`off`|`profile`|`debug`|`trace`, default
 `debug`) selects what is emitted — a cumulative ladder (`PROFILE` ⊂ `DEBUG` ⊂
@@ -67,6 +69,9 @@ The headers are in `include/`; each says in its comments what it holds. What the
 - `memcpy` (`memory.h`) is not overlap-safe in either direction.
 - New settings readers use `prefs.h`, not their own loop.
 - `scripts/perf-report.py` parses `perf.h`'s timing lines only and ignores the `hist` lines.
+- `perf.h`: call `PERF_T0`/`PERF_ADD` at the measured sites themselves. A component adds no
+  wrapper macros of its own around them, lwip included (no `NSPROF_*` layer). Profile a
+  semaphore with an embedded `struct lock_prof`.
 
 ## Code Handling
 

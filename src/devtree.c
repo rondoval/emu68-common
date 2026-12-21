@@ -78,12 +78,13 @@ static APTR dt_find_up(APTR DeviceTreeBase, APTR key, CONST_STRPTR propname)
  * other way round ("dma-ranges": CPU memory as the bus's DMA masters see it).
  * One level only: on Emu68 the parent of /soc and /scb is the root.
  *
- * Returns FALSE if the bus has no such property, no record covers the whole
- * span, or the result does not fit 32 bits.  @from_range, if not NULL, gets
- * the covering record's extent on @addr's side, [start, end), at most 32 bits
+ * Returns FALSE if the bus has no such property or no record covers the whole
+ * span.  The result may lie above 4 GiB (the BCM2712's peripherals do): the
+ * callers decide whether that will do.  @from_range, if not NULL, gets the
+ * covering record's extent on @addr's side, [start, end), at most 32 bits
  * (both 0 for an empty property, which maps everything).
  */
-static BOOL dt_map(APTR DeviceTreeBase, APTR bus, CONST_STRPTR propname, BOOL to_parent, u64 addr, u64 len, u32 *out,
+static BOOL dt_map(APTR DeviceTreeBase, APTR bus, CONST_STRPTR propname, BOOL to_parent, u64 addr, u64 len, u64 *out,
                    u32 *from_range)
 {
 	APTR prop = DT_FindProperty(bus, propname);
@@ -128,21 +129,61 @@ static BOOL dt_map(APTR DeviceTreeBase, APTR bus, CONST_STRPTR propname, BOOL to
 		}
 	}
 
-	if (!covered || mapped > 0xFFFFFFFFULL || len - 1u > 0xFFFFFFFFULL - mapped)
+	if (!covered)
 	{
 		Kprintf("[devtree] %s: %s of %s does not map 0x%lx%08lx\n", __func__, propname, DT_GetKeyName(bus),
 				(ULONG)(addr >> 32), (ULONG)addr);
 		return FALSE;
 	}
 
-	KprintfT("[devtree] %s: %s: 0x%08lx\n", __func__, propname, (ULONG)mapped);
-	*out = (u32)mapped;
+	KprintfT("[devtree] %s: %s: 0x%lx%08lx\n", __func__, propname, (ULONG)(mapped >> 32), (ULONG)mapped);
+	*out = mapped;
 	if (from_range != NULL)
 	{
 		from_range[0] = range_start > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (u32)range_start;
 		from_range[1] = range_end > 0xFFFFFFFFULL || range_end == 0 ? 0xFFFFFFFFu : (u32)range_end;
 	}
 	return TRUE;
+}
+
+/* Whether [addr, addr + len) lies below 4 GiB, so that a 32-bit address reaches all of it; @len is not 0. */
+static BOOL dt_fits32(u64 addr, u64 len)
+{
+	return addr <= 0xFFFFFFFFULL && len - 1u <= 0xFFFFFFFFULL - addr;
+}
+
+/*
+ * dt_emu68_window - where the 68k side reaches the CPU address @cpu through one
+ * of Emu68's windows; 0 if none covers it.
+ *
+ * On the BCM2712 the peripherals sit above 4 GiB.  Emu68 maps windows of them
+ * into the 68k's space and lists them in /emu68/bcm2712-mmio, one property per
+ * window, four cells <CPU address high, CPU address low, 68k address, size>.
+ */
+static u32 dt_emu68_window(APTR DeviceTreeBase, u64 cpu)
+{
+	APTR windows = DT_OpenKey((CONST_STRPTR) "/emu68/bcm2712-mmio");
+	u32 found = 0;
+
+	/* Without the node there are no windows: DT_GetProperty() is not asked */
+	for (APTR p = windows != NULL ? DT_GetProperty(windows, NULL) : NULL; p != NULL && found == 0;
+		 p = DT_GetProperty(windows, p))
+	{
+		const __be32 *v = DT_GetPropValue(p);
+		if (DT_GetPropLen(p) != 4u * sizeof(__be32))
+			continue;
+
+		const u64 base = DT_GetNumber(v, 2);
+		const u32 size = be32(v[3]);
+		if (cpu >= base && cpu - base < size)
+			found = be32(v[2]) + (u32)(cpu - base);
+	}
+	if (windows != NULL)
+		DT_CloseKey(windows);
+
+	if (found == 0)
+		Kprintf("[devtree] %s: no Emu68 window reaches 0x%lx%08lx\n", __func__, (ULONG)(cpu >> 32), (ULONG)cpu);
+	return found;
 }
 
 APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index)
@@ -161,21 +202,40 @@ APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index)
 	}
 
 	const __be32 *rec = (const __be32 *)DT_GetPropValue(reg) + index * record_cells;
-	u32 virt;
-	if (!dt_map(DeviceTreeBase, bus, (CONST_STRPTR) "ranges", TRUE, DT_GetNumber(rec, addr_cells), 1, &virt, NULL))
+	u64 cpu;
+	if (!dt_map(DeviceTreeBase, bus, (CONST_STRPTR) "ranges", TRUE, DT_GetNumber(rec, addr_cells), 1, &cpu, NULL))
 		return NULL;
-	return (APTR)virt;
+	if (dt_fits32(cpu, 1))
+		return (APTR)(u32)cpu;
+	return (APTR)dt_emu68_window(DeviceTreeBase, cpu);
+}
+
+/* dma-ranges for @len octets at @phys, as a 32-bit bus address; FALSE also when the bus address lies above 4 GiB. */
+static BOOL dt_map_dma(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma, u32 *from_range)
+{
+	u64 bus;
+	if (len == 0 ||
+		!dt_map(DeviceTreeBase, DT_GetParent(key), (CONST_STRPTR) "dma-ranges", FALSE, phys, len, &bus, from_range))
+		return FALSE;
+	if (!dt_fits32(bus, len))
+	{
+		Kprintf("[devtree] %s: 0x%08lx maps to 0x%lx%08lx, above 4 GiB\n", __func__, (ULONG)phys, (ULONG)(bus >> 32),
+				(ULONG)bus);
+		return FALSE;
+	}
+	*dma = (u32)bus;
+	return TRUE;
 }
 
 BOOL DT_GetDmaAddress(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma)
 {
-	return len != 0 && dt_map(DeviceTreeBase, DT_GetParent(key), (CONST_STRPTR) "dma-ranges", FALSE, phys, len, dma, NULL);
+	return dt_map_dma(DeviceTreeBase, key, phys, len, dma, NULL);
 }
 
 BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma, u32 *cpu_start, u32 *cpu_end)
 {
 	u32 range[2];
-	if (len == 0 || !dt_map(DeviceTreeBase, DT_GetParent(key), (CONST_STRPTR) "dma-ranges", FALSE, phys, len, dma, range))
+	if (!dt_map_dma(DeviceTreeBase, key, phys, len, dma, range))
 		return FALSE;
 	*cpu_start = range[0];
 	*cpu_end = range[1];

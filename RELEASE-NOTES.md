@@ -15,6 +15,16 @@ Changes since 2.9.0.
   counting on the whole Pi to restart, skipped its quiesce there.
   `vchiq.device` did, and is rebuilt.
 
+## Changes
+
+- **`devtree.h`: `DT_GetBaseAddressVirtual()` reaches the BCM2712's
+  peripherals** (Raspberry Pi 5, CM5, Pi 500). Their buses map them above
+  4 GiB, where the call used to give NULL. It now goes on through the window
+  Emu68 maps of that address, as `/emu68/bcm2712-mmio` lists them, and gives
+  the 68k address inside it. Addresses below 4 GiB, as on the Pi 4, come back
+  as before. Tested on a CM5 Lite: Harald's `btuart.device` reached its UART,
+  pin controller and GPIO controller this way alone.
+
 ---
 
 # Release notes - emu68-common 2.9.0

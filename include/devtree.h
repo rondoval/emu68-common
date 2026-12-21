@@ -53,7 +53,10 @@ APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle);
 /*
  * The address the 68k side reaches a node's registers at: the address of the
  * @index-th "reg" record, translated through the "ranges" of the node's parent
- * bus.  NULL if there is no such record or the bus does not map it.
+ * bus.  Where that lands above 4 GiB (the BCM2712's peripherals: the Pi 5,
+ * CM5, Pi 500), through the window Emu68 maps of it, as /emu68/bcm2712-mmio
+ * lists them.  NULL if there is no such record, the bus does not map it, or no
+ * window reaches it.
  */
 APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index);
 

@@ -18,12 +18,12 @@
  *     10  there is no LIBS:bsdsocket.library
  *
  *   emu68check OPENPCI
- *     0   LIBS:openpci.library is ours (the shim over bcmpcie.library)
+ *     0   LIBS:openpci.library is ours (the shim over pcie.library)
  *     5   it is another one, most likely a real PCI board's
  *     10  there is no LIBS:openpci.library
  *
  *   emu68check LSPCI
- *     0   C:lspci is ours (it lists the bus through bcmpcie.library)
+ *     0   C:lspci is ours (it lists the bus through pcie.library)
  *     5   it is another one, most likely a real PCI board's
  *     10  there is no C:lspci
  *
@@ -104,11 +104,12 @@ int main(int argc, char **argv)
         /* The release string every lwip-amiga build carries (SBTC_RELEASESTRPTR). */
         if (_Stricmp((CONST_STRPTR)argv[1], (CONST_STRPTR) "BSDSOCKET") == 0)
             return check_ours((CONST_STRPTR) "LIBS:bsdsocket.library", "lwip-amiga");
-        /* Ours open bcmpcie.library; a PCI board's openpci.library and lspci do not. */
+        /* Ours open pcie.library, or bcmpcie.library before 3.0: either name holds the
+         * string.  A PCI board's openpci.library and lspci have neither. */
         if (_Stricmp((CONST_STRPTR)argv[1], (CONST_STRPTR) "OPENPCI") == 0)
-            return check_ours((CONST_STRPTR) "LIBS:openpci.library", "bcmpcie");
+            return check_ours((CONST_STRPTR) "LIBS:openpci.library", "pcie.library");
         if (_Stricmp((CONST_STRPTR)argv[1], (CONST_STRPTR) "LSPCI") == 0)
-            return check_ours((CONST_STRPTR) "C:lspci", "bcmpcie");
+            return check_ours((CONST_STRPTR) "C:lspci", "pcie.library");
     }
 
     PutStr((CONST_STRPTR)
@@ -117,9 +118,9 @@ int main(int argc, char **argv)
                "             5 absent, 10 not running under Emu68\n"
                "  BSDSOCKET: RC 0 LIBS:bsdsocket.library is lwip-amiga's,\n"
                "             5 another stack's, 10 none\n"
-               "  OPENPCI:   RC 0 LIBS:openpci.library is the bcmpcie shim,\n"
+               "  OPENPCI:   RC 0 LIBS:openpci.library is the pcie.library shim,\n"
                "             5 another one, 10 none\n"
-               "  LSPCI:     RC 0 C:lspci is the bcmpcie one,\n"
+               "  LSPCI:     RC 0 C:lspci is the pcie.library one,\n"
                "             5 another one, 10 none\n");
     return RETURN_FAIL;
 }

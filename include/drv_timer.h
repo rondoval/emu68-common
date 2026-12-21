@@ -6,7 +6,8 @@
  * wait.  All state is caller-owned — ROM-safe.
  *
  * Users: the xhci root-hub port waits, the three drivers' unit-task tick
- * timers, and drv_task_join's pacing poll.
+ * timers, nvme's completion poll when it has no interrupt, and
+ * drv_task_join's pacing poll.
  */
 
 #ifndef _DRV_TIMER_H
@@ -36,6 +37,10 @@ void drv_timer_sleep_ms(struct drv_timer *t, ULONG ms);
  * completed request, re-arm.  Cancel aborts+consumes an armed request and
  * clears the port's signal, so the next arm can trust that signal. */
 void drv_timer_arm_ms(struct drv_timer *t, ULONG ms);
+/* As drv_timer_arm_ms, in microseconds, for intervals below a millisecond.
+ * How soon the signal really comes is timer.device's affair: each expiry is a
+ * CIA interrupt and a task switch, which costs tens of microseconds. */
+void drv_timer_arm_us(struct drv_timer *t, ULONG us);
 void drv_timer_consume(struct drv_timer *t);
 void drv_timer_cancel(struct drv_timer *t);
 

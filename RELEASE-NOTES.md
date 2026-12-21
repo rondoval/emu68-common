@@ -14,6 +14,11 @@ Changes since 2.9.0.
   alone. A driver that answered the keyboard with `reset_guard_done()` at once,
   counting on the whole Pi to restart, skipped its quiesce there.
   `vchiq.device` did, and is rebuilt.
+- **`drv_timer.h`: `drv_timer_arm_us()`** arms the timer in microseconds, for
+  intervals below the millisecond `drv_timer_arm_ms()` can express.
+  `nvme.device` uses it to look for completions when it runs without an
+  interrupt. Each expiry still costs a CIA interrupt and a task switch, tens of
+  microseconds, so very short intervals spend a lot of CPU.
 
 ---
 

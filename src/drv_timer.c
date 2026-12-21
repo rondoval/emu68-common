@@ -60,6 +60,13 @@ static void drv_timer_load(struct drv_timer *t, ULONG ms)
 	t->req->tr_time.tv_micro = (ms % 1000UL) * 1000UL;
 }
 
+static void drv_timer_load_us(struct drv_timer *t, ULONG us)
+{
+	t->req->tr_node.io_Command = TR_ADDREQUEST;
+	t->req->tr_time.tv_secs = us / 1000000UL;
+	t->req->tr_time.tv_micro = us % 1000000UL;
+}
+
 void drv_timer_sleep_ms(struct drv_timer *t, ULONG ms)
 {
 	struct ExecBase *SysBase = t->sysBase;
@@ -75,6 +82,15 @@ void drv_timer_arm_ms(struct drv_timer *t, ULONG ms)
 	if (!t->req)
 		return;
 	drv_timer_load(t, ms);
+	SendIO((struct IORequest *)t->req);
+}
+
+void drv_timer_arm_us(struct drv_timer *t, ULONG us)
+{
+	struct ExecBase *SysBase = t->sysBase;
+	if (!t->req)
+		return;
+	drv_timer_load_us(t, us);
 	SendIO((struct IORequest *)t->req);
 }
 

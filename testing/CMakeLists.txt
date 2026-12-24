@@ -24,6 +24,7 @@ foreach(library kv logic)
         $<INSTALL_INTERFACE:include>
     )
 endforeach()
+target_link_libraries(kv PRIVATE common) # the debug port, from the device tree
 target_link_libraries(logic PUBLIC kv)
 
 # The names consumers use, for this tree's own programs too.

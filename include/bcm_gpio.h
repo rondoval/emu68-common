@@ -13,6 +13,8 @@ extern "C"
 
 #include <types.h>
 
+	struct system_timer; /* timing.h */
+
 #define PIN_RGMII_MDIO 28
 #define PIN_RGMII_MDC 29
 
@@ -75,7 +77,7 @@ extern "C"
 	 * The wrong one writes registers the SoC does not have and changes no pull.
 	 */
 	void gpioSetPull(tGpioRegs *pGpio, u8 index, tGpioPull ePull);
-	void gpioSetPullBcm2835(tGpioRegs *pGpio, u8 index, tGpioPull ePull); /* waits about 4 us */
+	void gpioSetPullBcm2835(const struct system_timer *timer, tGpioRegs *pGpio, u8 index, tGpioPull ePull); /* waits about 4 us */
 	void gpioSetAlternate(tGpioRegs *pGpio, u8 index, tGpioAlternativeFunction eAlternativeFunction);
 	void gpioSetLevel(tGpioRegs *pGpio, u8 index, u8 state);
 

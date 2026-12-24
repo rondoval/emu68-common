@@ -14,6 +14,9 @@
 	soc {   /* #address-cells = <1>, #size-cells = <1>; ranges are in the new form already */
 		dma-ranges = <0xc1000000  0x0 0x01000000  0x3f000000>;
 
+		timer@7e003000 {
+			status = "okay";                                    /* R8: a 68k driver may use it, whatever Linux does */
+		};
 		gpio@7e200000 {
 			gpio-reserved-ranges = <0 30>;                      /* the PiStorm bus, the log, and what shares their registers */
 		};

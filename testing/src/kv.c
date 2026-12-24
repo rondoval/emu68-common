@@ -5,17 +5,21 @@
 
 #include <emu68test/kv.h>
 
+#include <proto/exec.h>
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-#define DEBUG_PORT 0xdeadbeefUL /* Emu68 logs every byte written here */
+#include <devtree.h>
+
 #define LINE_BYTES 512u         /* the longest line echoed to the debug log, or a check's detail */
 #define KEY_BYTES 96u           /* kv_at()'s key */
 #define TENTHS 10u              /* kv_fixed1() prints one decimal */
 
-static const char *toolName; /* the debug log's prefix; NULL without kv_debug_log() */
-static BOOL traceOn;         /* every line goes to the debug log too */
+static const char *toolName;       /* the debug log's prefix; NULL without kv_debug_log() */
+static volatile UBYTE *debugPort; /* Emu68 logs every byte written here; set by kv_debug_log() */
+static BOOL traceOn;               /* every line goes to the debug log too */
 static ULONG checksMade;
 static ULONG checksFailed;
 static BOOL environmentFailed;
@@ -40,7 +44,7 @@ void __chkabort(void)
 static void debug_text(const char *text)
 {
     while (*text != 0)
-        *(volatile UBYTE *)DEBUG_PORT = (UBYTE)*text++;
+        *debugPort = (UBYTE)*text++;
 }
 
 /**
@@ -89,6 +93,7 @@ static __attribute__((format(printf, 1, 2))) void emit(const char *format, ...)
  */
 void kv_debug_log(const char *tool, const char *arguments, BOOL trace)
 {
+    debugPort = DT_GetDebugPort(OpenResource((CONST_STRPTR) "devicetree.resource"));
     toolName = tool;
     traceOn = trace;
     debug_text("[");

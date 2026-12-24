@@ -20,7 +20,6 @@
 
 #include <reset_guard.h>
 #include <memory.h>
-#include <timing.h>
 #include <debug.h>
 
 #define LVO_COLDREBOOT (-726)
@@ -134,7 +133,7 @@ static BYTE reset_guard_do_command(struct reset_guard *rg, UWORD command)
 	io->io_Data = &rg->rg_Handler;
 	SendIO((struct IORequest *)io);
 	while (!CheckIO((struct IORequest *)io))
-		delay_us(100);
+		;
 
 	/* A non-quick completion was ReplyMsg'd onto the PA_IGNORE port;
 	 * detach it so the request can be reused. */

@@ -25,7 +25,7 @@ pytestmark = pytest.mark.logic
 PROGRAM = "tests/logic/LogicDevtree"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
 TREES = ("cm4", "cm4-guest", "pi5", "pi5-guest", "pi3", "pi3-guest")
-MADE_UP = ("pi3-regions", "shapes")     # for one question each; no device list
+MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow")     # for one question each; no device list
 
 PROBE = "0x01000000,0x1000"     # 68k memory every device with DMA reaches: the first page of /memory
 RP1 = "/axi/pcie@1000120000/rp1"
@@ -339,6 +339,8 @@ def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -
     ("cm4", "raspberrypi,hevc-dec", {"codec@7eb10000"}, set()),                     # not its first name
     ("cm4", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),                # Linux does not use it (9.7)
     ("pi3", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),
+    ("cm4-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),          # "okay", as Emu68 will set it (R8)
+    ("pi3-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),
     ("pi5", "brcm,bcm2835-system-timer", {"timer@7c003000"}, set()),
     ("pi5", "brcm,bcm2712-pcie", {"pcie@1000110000", "pcie@1000120000"}, {"pcie@1000100000"}),
     ("pi5-guest", "brcm,bcm2712-pcie", {"pcie@1000110000"}, {"pcie@1000100000", "pcie@1000120000"}),    # Emu68's own
@@ -621,6 +623,29 @@ def test_what_emu68_keeps_whole_on_a_pi5_is_not_available(ask, find):
 def test_only_the_new_form_carries_the_flag(ask):
     flags = {tree: ask(tree, "guest")[0]["guest"] for tree in TREES}
     assert flags == {tree: "yes" if tree.endswith("-guest") else "no" for tree in TREES}
+
+
+# What every print and every wait reads, whatever the driver: the system timer and the debug port (9.7).
+
+@pytest.mark.parametrize("tree, address", [
+    ("cm4", 0xF2003000), ("cm4-guest", 0xF2003000), ("pi3", 0xF2003000), ("pi3-guest", 0xF2003000),
+    ("pi5", 0xF2003000),            # its ranges lead nowhere: where every older Emu68 has the timer
+    ("pi5-guest", 0xF4003000),
+    ("timer-lost", None),           # its ranges lead nowhere either, but this tree follows the contract
+    ("timer-slow", None),           # not at 1 MHz: no older address makes up for that
+    ("shapes", None),               # no such node
+])
+def test_the_system_timer_is_found_whatever_its_status(ask, tree, address):
+    assert number(ask(tree, "timer")[0]["timer"]) == address
+
+
+@pytest.mark.parametrize("tree, port", [
+    ("cm4", 0xDEADBEEF), ("cm4-guest", 0xDEADBEEF), ("pi5", 0xDEADBEEF), ("pi5-guest", 0xDEADBEEF),
+    ("pi3", 0xDEADBEEF), ("shapes", 0xDEADBEEF),        # an Emu68 that does not say: the port it always had
+    ("timer-lost", 0xF4100000),     # moved
+])
+def test_the_debug_port_is_where_emu68_says(ask, tree, port):
+    assert number(ask(tree, "debug-port")[0]["port"]) == port
 
 
 def test_the_resource_opens_a_node_without_its_unit_address(ask):

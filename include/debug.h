@@ -5,7 +5,7 @@
 /*
  * Debug output: one sink, one tier.  cmake/Emu68CommonDebug.cmake owns both.
  *
- *   DEBUG_SINK  a sink exists (backend pistorm or serial) -> PrintPistorm below.
+ *   DEBUG_SINK  a sink exists (backend pistorm or serial) -> PrintPistorm.
  *               Not a tier: it gates the formatter, the tier macros gate the
  *               printers, which is how KprintfP can print where Kprintf cannot.
  *   PROFILE     timing probes + perf_report        -> KprintfP
@@ -17,53 +17,27 @@
  */
 #ifdef DEBUG_SINK
 #include <stdarg.h>
-#include <format.h>
 
 /*
  * Both backends format with fmt_vformat (format.h: C argument rules, so %d/%u/%x
  * read the whole 32-bit value; no Exec call) and differ only in where each byte
  * goes:
- *   pistorm - magic address 0xdeadbeef, which Emu68/PiStorm traps and prints on
- *             the Pi console.  No Exec, no SysBase.
+ *   pistorm - Emu68's debug port: an address that Emu68 traps and prints on the
+ *             Pi console.  Looked up in the device tree for every call, as neither
+ *             a module in ROM nor a print has a place to keep it.
  *   serial  - Exec's RawPutChar (private LVO -516, the kprintf path), so
  *             anything that redirects it (Sashimi and the like) sees the output;
  *             otherwise it goes to the serial port at the system's baud rate.
- *             Debug printing has no context to carry a SysBase, so this sink —
- *             and only this one. Check-no-abs4 allowlists it; release builds have
- * 			   no serial sink.
  *
- * PrintPistorm is the shared formatter; some drivers (e.g. xhci) #define their
- * own tagged Kprintf on top of it, so it must exist for whichever backend is set.
+ * Both take SysBase from address 4, as a print has no context to carry it.  Release
+ * builds have no sink.
  *
- * debug_putch is static inline rather than plain static: at the profile tier
- * Kprintf is a no-op, so a translation unit can include this header and never
- * reach the formatter — a plain static would then be an -Wunused-function.
- * Taking its address still forces an out-of-line copy where it is used.
+ * PrintPistorm is the shared printer; some drivers (e.g. xhci) #define their own
+ * tagged Kprintf on top of it, so it exists for whichever backend is set.
+ * debug_vprintf is for a printer that has its arguments in a va_list.
  */
-static inline void debug_putch(UBYTE data, APTR dummy)
-{
-	(void)dummy;
-#ifdef DEBUG_SERIAL
-	/* RawPutChar(d0) has no NDK prototype; call the LVO directly.  It may
-	 * change d0/d1/a0/a1 (scratch) and needs a6 = SysBase. */
-	register ULONG ch asm("d0") = data;
-	asm volatile("move.l 4.w,%%a6\n\t"
-	             "jsr -516(%%a6)"
-	             : "+d"(ch)
-	             :
-	             : "d1", "a0", "a1", "a6", "cc", "memory");
-#else
-	*(volatile UBYTE *)0xdeadbeefUL = data;
-#endif
-}
-
-static inline void PrintPistorm(const char *fmt, ...)
-{
-	va_list args;
-	va_start(args, fmt);
-	fmt_vformat(debug_putch, NULL, (CONST_STRPTR)fmt, args);
-	va_end(args);
-}
+void PrintPistorm(const char *fmt, ...);
+void debug_vprintf(const char *fmt, va_list args);
 
 #endif /* DEBUG_SINK */
 

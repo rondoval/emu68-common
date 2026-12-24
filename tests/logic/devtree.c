@@ -39,6 +39,8 @@
  *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
  *     region=<name>           DT_GetEmu68Range(), whatever the node
  *     guest                   DT_HasGuestRanges(), whatever the node
+ *     timer                   DT_GetSystemTimer(), whatever the node
+ *     debug-port              DT_GetDebugPort(), whatever the node
  *
  * An answer of "nothing" prints as none.
  */
@@ -413,6 +415,39 @@ static BOOL step_guest(void *context, const char *prefix, const char *operands)
 }
 
 /**
+ * step_timer() - Ask where the system timer is.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_timer(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    struct system_timer *timer = DT_GetSystemTimer(tree->DeviceTreeBase);
+    print_answer(prefix, ".timer", timer != NULL, (ULONG)timer);
+    return operands == NULL;
+}
+
+/**
+ * step_debug_port() - Ask where Emu68's debug port is.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_debug_port(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    print_answer(prefix, ".port", TRUE, (ULONG)DT_GetDebugPort(tree->DeviceTreeBase));
+    return operands == NULL;
+}
+
+/**
  * step_cell() - Ask for a property's first cell.
  * @context: the program's state.
  * @prefix: the step's prefix.
@@ -746,6 +781,8 @@ static const struct LogicStep steps[] = {
     {"memory-region", step_memory_region},
     {"region", step_region},
     {"guest", step_guest},
+    {"timer", step_timer},
+    {"debug-port", step_debug_port},
 };
 
 static const struct LogicProgram program = {"devtree", steps, LOGIC_COUNT_OF(steps), print_state};

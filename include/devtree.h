@@ -195,6 +195,28 @@ BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel);
 BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *size);
 
 /*
+ * The system timer (timing.h): what every delay, deadline and time stamp of a driver
+ * reads.  NULL if there is none, or it does not run at 1 MHz: a PC has no such timer.
+ * A driver that needs the time then refuses to start.
+ *
+ * Its "status" does not count.  The Pi's firmware marks the node "disabled" on a Pi 3,
+ * Pi 4 and CM4, as Linux has a better clock there, and an older Emu68 leaves that.
+ *
+ * Legacy mode: where the tree leads to no address, as on the first Emu68 builds for the
+ * Pi 5, the answer is the address that every older Emu68 has the timer at.
+ */
+struct system_timer;
+struct system_timer *DT_GetSystemTimer(APTR DeviceTreeBase);
+
+/*
+ * Emu68's debug port: a byte written there goes to its log ("debug-port" in
+ * /emu68/diag).  Never NULL: an Emu68 that does not say where the port is has it at
+ * 0xDEADBEEF, and so has the answer for a NULL @DeviceTreeBase.  Code in a driver prints
+ * with debug.h.
+ */
+APTR DT_GetDebugPort(APTR DeviceTreeBase);
+
+/*
  * An interrupt as the interrupt controller it arrives at knows it: the controller's
  * node and a "specifier", cells whose meaning is that controller's own.  A GIC has
  * <type number flags>, the Pi 3's controller <bank line>, the Pi 5's RP1 <line type>.

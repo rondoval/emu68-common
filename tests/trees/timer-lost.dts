@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * timer-lost.dts - no board: a tree in the new form whose system timer has no 68k
+ * address, and whose Emu68 has its debug port at another address than before.
+ */
+/dts-v1/;
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	emu68 {
+		guest-ranges = <1>;
+
+		diag {
+			debug-port = <0xf4100000>;
+		};
+	};
+
+	soc {   /* no ranges: nothing on it is mapped */
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		timer@7e003000 {
+			compatible = "brcm,bcm2835-system-timer";
+			reg = <0x7e003000 0x1000>;
+			clock-frequency = <1000000>;
+		};
+	};
+};

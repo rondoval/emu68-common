@@ -25,9 +25,28 @@ Changes since 2.10.0.
   (`dma_mem.h`). It used to take any address above 2 MiB for reachable, which was
   a guess. The caller now uses a bounce buffer, as it does for other memory that
   devices cannot reach.
+- **The timing calls take the timer as their first argument** (`timing.h`, `iomem.h`,
+  `bcm_gpio.h`): `get_time()`, `delay_us()`, `delay_ms()`, `mmio_poll_timeout()` and
+  `gpioSetPullBcm2835()`. They used to read it at a fixed address, which is right only
+  as long as Emu68 maps it there. A driver looks the timer up once, with the new
+  `DT_GetSystemTimer()`, and keeps it.
+- **The probes of `perf.h` read the timer from `struct perf`,** whose first member it
+  now is. `PERF_T0()` and `PERF_T0_IF()` take the `struct perf` first, and
+  `lock_prof_init()` takes the timer. `PERF_ADD()` and the rest are unchanged.
+- **`debug_putch()` is gone from `debug.h`.** `debug_vprintf()` prints a format and a
+  `va_list`, which is what it was used for. `debug.h` no longer includes `format.h`.
 
 ## New APIs
 
+- **`devtree.h`: `DT_GetSystemTimer()`** finds the Pi's 1 MHz system timer, or answers
+  `NULL` if there is none. It works on every Emu68, the Pi 5's beta included.
+- **`devtree.h`: `DT_GetDebugPort()`** tells where Emu68 takes the bytes for its log.
+  `debug.h` and the test library ask it, so debug output keeps working if Emu68 moves
+  the port. Release builds print nothing and do not change.
+- **`scripts/address-literal-check.py`** refuses a peripheral's address in the source of
+  a component. The driver stack's build runs it over every component before it compiles
+  them. A mask or another number of that size is listed, with the reason, in the
+  component's `address-literals.txt`.
 - **`devtree.h`: `DT_FindCompatible()`** finds nodes by what they are compatible
   with, one after another, and passes over those whose `status` says that a driver
   may not take them. An argument turns that test off, for a device that works

@@ -5,7 +5,7 @@
  * A component declares an instance: a slot array, a matching name table, and
  * a `struct perf` binding them under a report prefix. Probes bracket a code
  * stage with PERF_T0/PERF_ADD, accumulating {count, µs sum, µs max} per slot
- * from the BCM 1 MHz system timer (timing.h get_time()). perf_report()
+ * from the 1 MHz system timer (timing.h get_time()). perf_report()
  * prints every active slot as a delta since the previous report and rezeroes
  * it — call it from the component's own periodic context (~2 s works well).
  *
@@ -23,10 +23,10 @@
  *       struct perf_counter mu_PerfSlots[MYP_SLOT_COUNT]; // zeroed at init
  *       struct perf mu_Perf;                              // bound at init
  *   };
- *   unit->mu_Perf = (struct perf){ "myprof", my_slot_names,
+ *   unit->mu_Perf = (struct perf){ unit->mu_Timer, "myprof", my_slot_names,
  *                                  unit->mu_PerfSlots, MYP_SLOT_COUNT };
  *   ...
- *   PERF_T0(t0);
+ *   PERF_T0(&unit->mu_Perf, t0);
  *   do_stage();
  *   PERF_ADD(&unit->mu_Perf, MYP_STAGE, t0);
  *
@@ -50,6 +50,8 @@
 
 #include <types.h>
 
+struct system_timer; /* timing.h */
+
 struct perf_counter {
 	u32 pc_count;
 	u32 pc_sum_us;
@@ -57,6 +59,7 @@ struct perf_counter {
 };
 
 struct perf {
+	const struct system_timer *pf_timer; /* the clock of its probes */
 	const char *pf_prefix;         /* report tag, e.g. "nsprof" */
 	const char *const *pf_names;   /* pf_nslots entries, rodata */
 	struct perf_counter *pf_slots; /* caller-owned, zero-initialized */
@@ -70,7 +73,7 @@ struct perf {
 /* Returns the stage's time, in µs, for PERF_ADD_HIST_IF to bin. */
 static inline u32 perf_add(struct perf *pf, u32 slot, u32 t0)
 {
-	u32 dt = get_time() - t0;
+	u32 dt = get_time(pf->pf_timer) - t0;
 	struct perf_counter *c = &pf->pf_slots[slot];
 	c->pc_count++;
 	c->pc_sum_us += dt;
@@ -79,16 +82,16 @@ static inline u32 perf_add(struct perf *pf, u32 slot, u32 t0)
 	return dt;
 }
 
-#define PERF_T0(var)            u32 var = get_time()
+#define PERF_T0(pf, var)        u32 var = get_time((pf)->pf_timer)
 #define PERF_ADD(pf, slot, var) perf_add((pf), (u32)(slot), (var))
-#define PERF_T0_IF(var, cond)            u32 var = (cond) ? get_time() : 0
+#define PERF_T0_IF(pf, var, cond)        u32 var = (cond) ? get_time((pf)->pf_timer) : 0
 #define PERF_ADD_IF(pf, slot, var, cond) do { if (cond) perf_add((pf), (u32)(slot), (var)); } while (0)
 
 #else /* !PROFILE */
 
-#define PERF_T0(var)            do {} while (0)
+#define PERF_T0(pf, var)        do {} while (0)
 #define PERF_ADD(pf, slot, var) do {} while (0)
-#define PERF_T0_IF(var, cond)            do { (void)(cond); } while (0)
+#define PERF_T0_IF(pf, var, cond)        do { (void)(cond); } while (0)
 #define PERF_ADD_IF(pf, slot, var, cond) do { (void)(cond); } while (0)
 
 #endif /* PROFILE */
@@ -165,7 +168,7 @@ void perf_hist_report(struct perf_hist *ph);
  * caller-owned); the name table and prefix are rodata.
  *
  *   struct MyUnit { ...; struct lock_prof mu_LockProf; };
- *   lock_prof_init(&unit->mu_LockProf, "mydev");   // once, after InitSemaphore
+ *   lock_prof_init(&unit->mu_LockProf, unit->mu_Timer, "mydev"); // once, after InitSemaphore
  *   lock_prof_obtain(&unit->mu_LockProf, &sem);     // instead of ObtainSemaphore
  *   ... work ...
  *   lock_prof_release(&unit->mu_LockProf, &sem);    // instead of ReleaseSemaphore
@@ -182,8 +185,9 @@ struct lock_prof {
 
 #ifdef PROFILE
 
-static inline void lock_prof_init(struct lock_prof *lp, const char *prefix)
+static inline void lock_prof_init(struct lock_prof *lp, const struct system_timer *timer, const char *prefix)
 {
+	lp->lp_perf.pf_timer  = timer;
 	lp->lp_perf.pf_prefix = prefix;
 	lp->lp_perf.pf_names  = lock_prof_names;
 	lp->lp_perf.pf_slots  = lp->lp_slots;
@@ -194,11 +198,11 @@ static inline void lock_prof_init(struct lock_prof *lp, const char *prefix)
  * the hold clock. Macro so the exec call expands at the caller (see above). */
 #define lock_prof_obtain(lp, s)                                             \
 	do {                                                                    \
-		u32 _lp_wait_t0 = get_time();                                       \
+		u32 _lp_wait_t0 = get_time((lp)->lp_perf.pf_timer);                 \
 		ObtainSemaphore(s);                                                 \
 		if ((s)->ss_NestCount == 1) {                                       \
 			perf_add(&(lp)->lp_perf, LOCKPROF_WAIT, _lp_wait_t0);           \
-			(lp)->lp_hold_t0 = get_time();                                  \
+			(lp)->lp_hold_t0 = get_time((lp)->lp_perf.pf_timer);            \
 		}                                                                   \
 	} while (0)
 
@@ -217,9 +221,10 @@ static inline void lock_prof_report(struct lock_prof *lp)
 
 #else /* !PROFILE — the macros still perform the real lock */
 
-static inline void lock_prof_init(struct lock_prof *lp, const char *prefix)
+static inline void lock_prof_init(struct lock_prof *lp, const struct system_timer *timer, const char *prefix)
 {
 	(void)lp;
+	(void)timer;
 	(void)prefix;
 }
 #define lock_prof_obtain(lp, s)  do { (void)(lp); ObtainSemaphore(s); } while (0)

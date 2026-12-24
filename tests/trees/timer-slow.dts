@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * timer-slow.dts - no board: a tree in today's form whose system timer does not run
+ * at 1 MHz.
+ */
+/dts-v1/;
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	soc {   /* no ranges: nothing on it is mapped */
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		timer@7e003000 {
+			compatible = "brcm,bcm2835-system-timer";
+			reg = <0x7e003000 0x1000>;
+			clock-frequency = <500000>;
+		};
+	};
+};

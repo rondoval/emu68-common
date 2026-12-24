@@ -12,6 +12,7 @@
 #include <debug.h>
 #include <devtree.h>
 #include <strutil.h>
+#include <timing.h>
 
 /**
  * DT_GetNumber() - Read big-endian cells as one number.
@@ -804,6 +805,52 @@ BOOL DT_GetMemoryRegion(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory
 			return dt_legacy_get_region(DeviceTreeBase, &dt_legacy_regions[i], region);
 	}
 	return FALSE;
+}
+
+#define DT_LEGACY_SYSTEM_TIMER 0xF2003000u /* where every Emu68 without "guest-ranges" maps the system timer */
+#define DT_LEGACY_DEBUG_PORT 0xDEADBEEFu   /* where an Emu68 without "debug-port" has the port */
+#define DT_SYSTEM_TIMER_HZ 1000000u		   /* the calls of timing.h count in us */
+
+/**
+ * DT_GetSystemTimer() - Find the timer that timing.h reads.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ *
+ * Return: its registers; NULL if there is no such timer or it does not run at 1 MHz.
+ */
+struct system_timer *DT_GetSystemTimer(APTR DeviceTreeBase)
+{
+	APTR key = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2835-system-timer", DT_STATUS_ANY);
+	const u32 rate = DT_GetPropertyValueULONG(DeviceTreeBase, key, "clock-frequency", 0);
+
+	if (rate != DT_SYSTEM_TIMER_HZ)
+	{
+		Kprintf("[devtree] %s: no system timer at 1 MHz (%lu Hz)\n", __func__, (ULONG)rate);
+		return NULL;
+	}
+
+	APTR timer = DT_GetBaseAddressVirtual(DeviceTreeBase, key, 0);
+	if (timer == NULL && !DT_HasGuestRanges(DeviceTreeBase))
+		timer = (APTR)DT_LEGACY_SYSTEM_TIMER;
+	return timer;
+}
+
+/**
+ * DT_GetDebugPort() - Find the address that takes the bytes for Emu68's log.
+ * @DeviceTreeBase: devicetree.resource, or NULL.
+ *
+ * Prints nothing, as every debug print comes through here.
+ *
+ * Return: the address.
+ */
+APTR DT_GetDebugPort(APTR DeviceTreeBase)
+{
+	if (DeviceTreeBase == NULL)
+		return (APTR)DT_LEGACY_DEBUG_PORT;
+
+	APTR key = DT_OpenKey((CONST_STRPTR) "/emu68/diag");
+	const u32 port = DT_GetPropertyValueULONG(DeviceTreeBase, key, "debug-port", DT_LEGACY_DEBUG_PORT);
+	DT_CloseKey(key);
+	return (APTR)port;
 }
 
 /**

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0 OR GPL-2.0+
 """The code gates (emu68test/gates.py) on the harness's own C, the kv and logic libraries and LogicSelf, and on the
-suite's logic programs."""
+suite's logic programs; and the check for addresses in the source on all of the component."""
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,3 +26,9 @@ def test_every_function_of_the_harness_has_its_kernel_doc():
 
 def test_every_function_of_the_harness_stays_within_the_complexity_limit():
     assert GATES.complexity_findings() == []
+
+
+def test_no_peripheral_address_is_written_into_the_source():
+    script = COMPONENT / "scripts" / "address-literal-check.py"
+    done = subprocess.run([sys.executable, "-I", str(script), str(COMPONENT)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

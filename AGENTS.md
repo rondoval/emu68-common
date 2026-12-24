@@ -11,6 +11,7 @@
 - Changes here can affect multiple downstream repos, so prefer validating through `emu68-driver-stack` if public headers or shared helper semantics change.
 
 - `tests/logic/devtree.c` and `tests/logic/test_devtree.py` test `devtree.h` over the device trees in `tests/trees/`. Run `tests/run.sh host` after any change to it. A test states the device tree contract, never what a helper happens to answer. Never add a dump that has not been through `tests/trees/scrub.py`.
+- `scripts/address-literal-check.py` refuses hexadecimal numbers from `0x80000000` on in the sources of every component; the stack's build runs it first, and `tests/run.sh host` runs it here. An address comes from the device tree (`devtree.h`). A mask or a magic number goes into the component's `address-literals.txt` with its reason; an entry that nothing needs any more has to go.
 
 ## Build
 
@@ -35,7 +36,7 @@ sink and is exported to every consumer via the installed
 EMU68_CONFIGURE_ARGS="-DEMU68_DEBUG_BACKEND=serial" ./scripts/docker-build.sh
 ```
 
-- `pistorm`: `fmt_vformat` writes each character to the magic `0xdeadbeef` (Emu68 trap).
+- `pistorm`: `fmt_vformat` writes each character to Emu68's debug port. `src/debug.c` looks its address up in the device tree for every line, as a ROM module has nowhere to keep it.
 - `serial`: `fmt_vformat` hands each character to Exec `RawPutChar`, the `kprintf` path
   (the serial port, or Sashimi and the like). It reads SysBase from address 4.
 - `off`: logging compiled out.
@@ -71,6 +72,7 @@ The headers are in `include/`; each says in its comments what it holds. What the
 - `memcpy` (`memory.h`) is not overlap-safe in either direction.
 - New settings readers use `prefs.h`, not their own loop.
 - `scripts/perf-report.py` parses `perf.h`'s timing lines only and ignores the `hist` lines.
+- `timing.h`: the timer is an argument. Look it up once (`DT_GetSystemTimer()`), keep it in the base, unit or controller, and refuse to start without it.
 - `perf.h`: call `PERF_T0`/`PERF_ADD` at the measured sites themselves. A component adds no
   wrapper macros of its own around them, lwip included (no `NSPROF_*` layer). Profile a
   semaphore with an embedded `struct lock_prof`.

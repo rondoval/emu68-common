@@ -146,9 +146,47 @@ BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma,
 BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *size);
 
 /*
- * The absolute GIC interrupt number (SPI + 32, PPI + 16) of the @index-th entry
- * of the node's "interrupts"; -1 if the entry or the interrupt parent is missing.
+ * An interrupt as the interrupt controller it arrives at knows it: the controller's
+ * node and a "specifier", cells whose meaning is that controller's own.  A GIC has
+ * <type number flags>, the Pi 3's controller <bank line>, the Pi 5's RP1 <line type>.
  */
+struct dt_interrupt
+{
+	APTR controller;		 /* the controller's node */
+	const __be32 *specifier; /* the interrupt's cells, in the tree: valid as long as the tree is */
+	u32 cells;				 /* how many they are, the controller's #interrupt-cells */
+};
+
+/*
+ * The @index-th interrupt of a node, from its "interrupts-extended" or "interrupts",
+ * through the "interrupt-map" of every bus on the way (a PCI host bridge has one).
+ * FALSE, @interrupt untouched, if there is no such interrupt, a map has no entry for
+ * it, or the way does not end at an interrupt controller.
+ *
+ * The first controller is the answer.  Where its own interrupt goes, as from the RP1
+ * to the GIC, is up to the code that drives it.
+ */
+BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt);
+
+/*
+ * The same for a PCI device, which has no node: the pin @pin (1 = INTA to 4 = INTD)
+ * of the device @devfn (device << 3 | function) on the root bus of the host bridge
+ * @bridge.  For a device behind further bridges the caller passes the pin and the
+ * device those bridges present on the root bus.
+ */
+BOOL DT_ResolvePciInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt);
+
+/*
+ * Two calls for the time in which a driver registers with gic400.library, which
+ * takes a number and no specifier.  They go when an interrupt library takes a
+ * struct dt_interrupt as it is.  Do not add one for another controller.
+ *
+ * DT_GetGicNumber(): the absolute GIC number (SPI + 32, PPI + 16) of a resolved
+ * interrupt; -1 if its controller is no GIC-400.
+ * DT_GetInterrupt(): the same for the @index-th interrupt of a node; -1 also if
+ * there is none.
+ */
+s32 DT_GetGicNumber(APTR DeviceTreeBase, const struct dt_interrupt *interrupt);
 s32 DT_GetInterrupt(APTR DeviceTreeBase, APTR key, u32 index);
 
 #endif // DEV_TREE_H

@@ -6,9 +6,7 @@ reaches by DMA.
 What a test expects is what the device tree contract says
 (emu68-driver-stack/docs/devicetree-contract-proposal.md), not what the helpers answer today. A tree comes in
 two forms: today's, as an Emu68 in use hands it over (section 8.1 says what a helper makes of it), and the new
-form (section 5.5, <board>-guest). Where the helpers do not get there yet, GAPS names the step of section 9.2
-that closes the gap. Its test is expected to fail, and fails the run once it passes: the step then takes the
-entry out."""
+form (section 5.5, <board>-guest)."""
 from __future__ import annotations
 
 import re
@@ -44,6 +42,14 @@ class Window:
 
 
 @dataclass(frozen=True)
+class Line:
+    """An interrupt where it arrives: the controller's node, and the cells that name the interrupt there."""
+
+    controller: str
+    specifier: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Device:
     """A device: how a driver finds it, and what the contract says of it. None: no answer, or no such record."""
 
@@ -53,6 +59,7 @@ class Device:
     reg: tuple[int | None, ...]     # one per "reg" record asked for
     irq: tuple[int | None, ...] = ()    # GIC numbers, one per "interrupts" entry asked for
     dma: tuple[Window | None, ...] = ()     # one, for a device whose DMA a driver of ours sets up
+    lines: tuple[Line, ...] = ()        # as irq, for whatever controller: asked where that is no GIC, and of one that is
 
 
 # The windows. R5: a root-level bus reaches from the start of /memory to its end, or to the bus's own limit. On a
@@ -64,10 +71,20 @@ PI5_RP1 = (Window(0x01000000, 0x79000000, 0x10_01000000),)
 PI3_SOC = (Window(0x01000000, 0x3B400000, 0xC1000000),)
 UNREACHED = (None,)
 
+
+def lines(controller: str, *specifiers: tuple[int, ...]) -> tuple[Line, ...]:
+    """A device's interrupts, all at one controller."""
+    return tuple(Line(controller, specifier) for specifier in specifiers)
+
+
+CM4_GIC = "interrupt-controller@40041000"       # <type number flags>
+PI3_ARMCTRL = "interrupt-controller@7e00b200"   # <bank line>
+
 # The same on both forms of the CM4's tree: Emu68 rewrote /soc already.
 CM4_BOTH = (
     Device("gic", "phandle=1", "arm,gic-400", (0xF5841000, 0xF5842000), (25,)),
-    Device("vchiq", "symbol=vchiq", "brcm,bcm2711-vchiq", (0xF200B840,), (66,), CM4_SOC),
+    Device("vchiq", "symbol=vchiq", "brcm,bcm2711-vchiq", (0xF200B840,), (66,), CM4_SOC,
+           lines(CM4_GIC, (0, 34, 4))),
     Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (65,), CM4_SOC),
     Device("gpio", "alias=gpio", "brcm,bcm2711-gpio", (0xF2200000,), (145, 146)),
     Device("uart", "alias=uart0", "arm,pl011", (0xF2201000,), (153,)),
@@ -102,11 +119,14 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         Device("rescal", "symbol=pcie_rescal", "brcm,bcm7216-pcie-sata-rescal", (None,)),
         Device("pcie1", "symbol=pcie1", "brcm,bcm2712-pcie", (None,), (255, 256), PI5_RAM),
         Device("hevc", "symbol=hevc_dec", "raspberrypi,hevc-dec", (None, None), (130,), PI5_RAM),
-        Device("rp1-xhci0", "symbol=rp1_usb0", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1),
-        Device("rp1-xhci1", "symbol=rp1_usb1", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1),
-        Device("rp1-gpio", "symbol=rp1_gpio", "raspberrypi,rp1-gpio", (None, None, None), (None,)),
+        Device("rp1-xhci0", "symbol=rp1_usb0", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
+               lines("rp1", (31, 1))),
+        Device("rp1-xhci1", "symbol=rp1_usb1", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
+               lines("rp1", (36, 1))),
+        Device("rp1-gpio", "symbol=rp1_gpio", "raspberrypi,rp1-gpio", (None, None, None), (None,),
+               lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
     ),
-    # An RP1 interrupt is no GIC number: section 6 routes it (step 4e; xHCI 0 ends at GIC 191).
+    # An RP1 interrupt is no GIC number: section 6 routes it (step 4e; xHCI 0, line 31, ends at GIC 191).
     "pi5-guest": (
         Device("gic", "phandle=1", "arm,gic-400", (0xF2480000, 0xF2481000), (25,)),
         Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF4013880,), (65,), UNREACHED),
@@ -115,52 +135,36 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         Device("rescal", "symbol=pcie_rescal", "brcm,bcm7216-pcie-sata-rescal", (0xF6119500,)),
         Device("pcie1", "symbol=pcie1", "brcm,bcm2712-pcie", (0xF6110000,), (255, 256), PI5_RAM),
         Device("hevc", "symbol=hevc_dec", "raspberrypi,hevc-dec", (0xF6800000, 0xF6840000), (130,), PI5_RAM),
-        Device("rp1-xhci0", "symbol=rp1_usb0", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_RP1),
-        Device("rp1-xhci1", "symbol=rp1_usb1", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_RP1),
-        Device("rp1-gpio", "symbol=rp1_gpio", "raspberrypi,rp1-gpio", (0xF30D0000, 0xF30E0000, 0xF30F0000), (None,)),
+        Device("rp1-xhci0", "symbol=rp1_usb0", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_RP1,
+               lines("rp1", (31, 1))),
+        Device("rp1-xhci1", "symbol=rp1_usb1", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_RP1,
+               lines("rp1", (36, 1))),
+        Device("rp1-gpio", "symbol=rp1_gpio", "raspberrypi,rp1-gpio", (0xF30D0000, 0xF30E0000, 0xF30F0000), (None,),
+               lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
         # No driver of ours uses it: it is the one device directly under the root
         Device("hvs", "open=/hvs@107c580000", "brcm,bcm2712-hvs", (0xF4580000,)),
     ),
 }
-# A Pi 3 has no GIC, so no number to answer. Its /soc is the same in both forms but for dma-ranges.
+# A Pi 3 has no GIC, so no GIC number to answer. Its /soc is the same in both forms but for dma-ranges.
 DEVICES["pi3"] = DEVICES["pi3-guest"] = (
-    Device("vchiq", "symbol=vchiq", "brcm,bcm2835-vchiq", (0xF200B840,), (None,), PI3_SOC),
-    Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (None,), PI3_SOC),
-    Device("gpio", "alias=gpio", "brcm,bcm2835-gpio", (0xF2200000,), (None,)),
-    Device("uart", "alias=uart0", "arm,pl011", (0xF2201000,), (None,)),
-    Device("timer", "open=/soc/timer@7e003000", "brcm,bcm2835-system-timer", (0xF2003000,), (None,)),
+    Device("vchiq", "symbol=vchiq", "brcm,bcm2835-vchiq", (0xF200B840,), (None,), PI3_SOC,
+           lines(PI3_ARMCTRL, (0, 2))),
+    Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (None,), PI3_SOC,
+           lines(PI3_ARMCTRL, (0, 1))),
+    Device("gpio", "alias=gpio", "brcm,bcm2835-gpio", (0xF2200000,), (None,),
+           lines=lines(PI3_ARMCTRL, (2, 17), (2, 18))),
+    Device("uart", "alias=uart0", "arm,pl011", (0xF2201000,), (None,), lines=lines(PI3_ARMCTRL, (2, 25))),
+    Device("timer", "open=/soc/timer@7e003000", "brcm,bcm2835-system-timer", (0xF2003000,), (None,),
+           lines=lines(PI3_ARMCTRL, (1, 0), (1, 1), (1, 2), (1, 3))),
 )
 
-RP1_DEVICES = ("rp1-xhci0", "rp1-xhci1", "rp1-gpio")
-
-
-def _gaps() -> dict[tuple[str, str, str], str]:
-    """The known gaps: (tree, device, fact) -> the step of section 9.2 that closes it, and what is wrong."""
-    gaps = {}
-    for tree in ("pi5", "pi5-guest"):
-        for device in RP1_DEVICES:
-            gaps[tree, device, "irq"] = "1c: the RP1's own number is taken for a GIC number"
-    for tree in ("pi3", "pi3-guest"):
-        for device in DEVICES[tree]:
-            gaps[tree, device.name, "irq"] = "1c: the armctrl controller's number is taken for a GIC number"
-    return gaps
-
-
-GAPS = _gaps()
+FACTS = ("compatible", "reg", "irq", "lines", "dma")
 
 
 def cases() -> list:
-    """Every fact of every device in every tree, a known gap marked as expected to fail."""
-    found = []
-    for tree, devices in DEVICES.items():
-        for device in devices:
-            for fact in ("compatible", "reg", "irq", "dma"):
-                if not getattr(device, fact):
-                    continue
-                gap = GAPS.get((tree, device.name, fact))
-                marks = [pytest.mark.xfail(reason=gap, strict=True, raises=AssertionError)] if gap else []
-                found.append(pytest.param(tree, device, fact, marks=marks, id=f"{tree}-{device.name}-{fact}"))
-    return found
+    """Every fact of every device in every tree."""
+    return [pytest.param(tree, device, fact, id=f"{tree}-{device.name}-{fact}")
+            for tree, devices in DEVICES.items() for device in devices for fact in FACTS if getattr(device, fact)]
 
 
 @pytest.fixture(scope="session")
@@ -209,33 +213,51 @@ def window(step: dict[str, str]) -> Window | None:
     return Window(number(step["start"]), number(step["end"]), number(step["bus"]))
 
 
+def line(step: dict[str, str]) -> Line | None:
+    """What an interrupt= or pin= step printed."""
+    if step["controller"] == "none":
+        return None
+    return Line(step["controller"], tuple(int(cell, 16) for cell in step["specifier"].split()))
+
+
 def _asked(ask, tree: str, device: Device) -> dict[str, object]:
     """One run of LogicDevtree for a device: all its facts."""
-    regs, irqs = len(device.reg), len(device.irq)
+    regs, irqs, wires = len(device.reg), len(device.irq), len(device.lines)
     found, compatible, *rest = ask(tree, device.find, f"compatible={device.compatible}",
                                    *(f"reg={index}" for index in range(regs)),
                                    *(f"irq={index}" for index in range(irqs)),
+                                   *(f"interrupt={index}" for index in range(wires)),
                                    *(f"dma={PROBE}" for _ in device.dma))
+    numbers, wired, reached = rest[regs:], rest[regs + irqs:], rest[regs + irqs + wires:]
     return {"node": found["node"], "compatible": compatible["compatible"],
             "reg": tuple(number(step["reg"]) for step in rest[:regs]),
-            "irq": tuple(number(step["irq"]) for step in rest[regs:regs + irqs]),
-            "dma": tuple(window(step) for step in rest[regs + irqs:])}
+            "irq": tuple(number(step["irq"]) for step in numbers[:irqs]),
+            "lines": tuple(line(step) for step in wired[:wires]),
+            "dma": tuple(window(step) for step in reached)}
 
 
 # "device" is the harness's name for a real Amiga, so the one asked about is the subject.
 @pytest.mark.parametrize("tree, subject, fact", cases())
 def test_a_device_reads_as_the_contract_says(answers, tree, subject, fact):
     answer = answers(tree, subject)
-    if answer["node"] == "(null)":      # not an AssertionError, which a known gap would take for its own
-        raise LookupError(f"{tree}: {subject.find} finds no node")
+    assert answer["node"] != "(null)", f"{tree}: {subject.find} finds no node"
     expected = "yes" if fact == "compatible" else getattr(subject, fact)
     assert answer[fact] == expected
 
 
-def test_every_known_gap_names_a_fact_that_is_asserted():
-    asserted = {(tree, device.name, fact) for tree, devices in DEVICES.items() for device in devices
-                for fact in ("reg", "irq", "dma") if getattr(device, fact)}
-    assert set(GAPS) <= asserted
+@pytest.mark.parametrize("tree, bridge, first, controller", [
+    ("cm4", "/scb/pcie@7d500000", 175, CM4_GIC),
+    ("cm4-guest", "/scb/pcie@7d500000", 175, CM4_GIC),
+    ("pi5", "/axi/pcie@1000110000", 251, "interrupt-controller@7fff9000"),
+    ("pi5-guest", "/axi/pcie@1000110000", 251, "interrupt-controller@7fff9000"),
+])
+def test_the_pins_of_a_pcie_slot(ask, tree, bridge, first, controller):
+    """INTA to INTD, whatever the device; there is no pin 0 or 5, whose bits under the map's mask would fit."""
+    _, *pins, other, none, fifth, ninth = ask(tree, f"open={bridge}", *(f"pin=0,{pin}" for pin in range(1, 5)),
+                                              "pin=0xff,1", "pin=0,0", "pin=0,5", "pin=0,9")
+    assert [number(step["gic"]) for step in (*pins, other)] == [first, first + 1, first + 2, first + 3, first]
+    assert line(pins[0]) == Line(controller, (0, first - 32, 4))
+    assert [line(step) for step in (none, fifth, ninth)] == [None, None, None]
 
 
 def test_a_pci_device_on_the_cm4_reaches_exactly_the_ram(ask):
@@ -382,6 +404,61 @@ def test_the_end_of_the_32_bit_space(ask):
     assert window(dma) == Window(0x80000000, 0xFFFFFFFF, 0)
 
 
+# The same file's /lines: interrupts.
+
+def _wired(ask, node: str, *asked: str) -> list[tuple[Line | None, int | None]]:
+    """What the steps answer for a node below /lines: the interrupt, and its GIC number."""
+    return [(line(step), number(step["gic"])) for step in ask("shapes", f"open=/lines/{node}", *asked)[1:]]
+
+
+GIC = "controller@1000"
+SMALL = "controller@2000"
+NOTHING = (None, None)
+
+
+def test_each_entry_of_interrupts_extended_has_its_own_parent(ask):
+    """The entries differ in length, "interrupts" beside them does not count, and only two types have a GIC number."""
+    assert _wired(ask, "device@0", *(f"interrupt={index}" for index in range(6))) == [
+        (Line(GIC, (0, 1, 4)), 33), (Line(SMALL, (7,)), None), (Line(GIC, (1, 2, 4)), 18), (Line(GIC, (2, 3, 4)), None),
+        NOTHING,        # its parent is no controller
+        NOTHING]        # there is no sixth
+
+
+def test_a_broken_interrupts_extended_has_no_answer_from_there_on(ask):
+    assert _wired(ask, "device@10", "interrupt=0", "interrupt=1") == [(Line(GIC, (0, 1, 4)), 33), NOTHING]
+    assert _wired(ask, "device@20", "interrupt=0", "interrupt=1") == [NOTHING, NOTHING]
+
+
+@pytest.mark.parametrize("node, index, answer", [
+    ("device@100", 0, (Line(GIC, (0, 10, 4)), 42)),     # the bits outside the mask differ
+    ("device", 0, (Line(GIC, (0, 10, 4)), 42)),         # no address
+    ("device@110", 0, (Line(SMALL, (20,)), None)),      # behind the parent's unit address
+    ("device@110", 1, NOTHING),                         # no entry
+    ("device@120", 0, (Line(GIC, (0, 30, 4)), 62)),     # through a second map, which takes the first one's address
+    ("device@120", 1, NOTHING),                         # the second map has no mask, and no such address
+    ("device@130", 0, NOTHING),                         # a map that leads to itself
+])
+def test_a_map_takes_an_interrupt_on_to_its_controller(ask, node, index, answer):
+    """The nexus is the devices' parent as the nearest node above them that takes interrupts."""
+    assert _wired(ask, f"bus@4000/{node}", f"interrupt={index}") == [answer]
+
+
+def test_a_map_is_not_read_past_an_unknown_parent(ask):
+    assert _wired(ask, "bus@7000/device@0", "interrupt=0") == [NOTHING]
+
+
+def test_a_pin_depends_on_the_slot_where_the_mask_keeps_it(ask):
+    """The specification's example. A device with a node gets the same answer as its slot and pin."""
+    assert [number for _, number in _wired(ask, "pci@8000", "pin=0x88,1", "pin=0x89,4", "pin=0x90,1", "pin=0x90,3",
+                                           "pin=0x98,1")] == [34, 33, 35, 33, None]
+    assert _wired(ask, "pci@8000/device@12,0", "interrupt=0") == [(Line(GIC, (0, 1, 1)), 33)]
+
+
+@pytest.mark.parametrize("node", ["bus@4000", "controller@1000", "device@0", "nothing"])
+def test_only_a_pci_host_bridge_has_pins(ask, node):
+    assert _wired(ask, node, "pin=0,1") == [NOTHING]
+
+
 def test_memory_outside_every_record_is_out_of_reach(ask):
     """Chip RAM on the new form, which needs a bounce (R5); memory above 1 GiB behind /soc; a span over the end."""
     _, chip, _, above, over = ask("cm4-guest", "alias=ethernet0", "dma=0x1000,0x100", "symbol=vchiq",
@@ -400,10 +477,12 @@ def test_lookups_that_find_nothing_answer_nothing(ask):
 
 
 def test_questions_about_no_node_answer_nothing(ask):
-    _, compatible, cell, reg, irq, dma, dma32 = ask("cm4", "open=/nothing", "compatible=simple-bus", "cell=phandle",
-                                                    "reg=0", "irq=0", f"dma={PROBE}", f"dma32={PROBE}")
+    _, compatible, cell, reg, irq, interrupt, dma, dma32 = ask(
+        "cm4", "open=/nothing", "compatible=simple-bus", "cell=phandle", "reg=0", "irq=0", "interrupt=0",
+        f"dma={PROBE}", f"dma32={PROBE}")
     assert (compatible["compatible"], cell["cell"]) == ("no", "0xffffffff")
-    assert (reg["reg"], irq["irq"], window(dma), window(dma32)) == ("none", "none", None, None)
+    assert (reg["reg"], irq["irq"], line(interrupt)) == ("none", "none", None)
+    assert (window(dma), window(dma32)) == (None, None)
 
 
 def test_any_whole_entry_of_compatible_matches_and_no_part_of_one(ask):

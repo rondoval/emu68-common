@@ -104,4 +104,132 @@
 			};
 		};
 	};
+
+	/* Interrupts. The devices' addresses and lines are chosen to tell the entries of a map apart. */
+	lines {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		interrupt-parent = <&gic>;
+
+		/* No #address-cells, as on a Pi 4: a map's entry for it has no unit address. */
+		gic: controller@1000 {
+			compatible = "arm,gic-400";
+			interrupt-controller;
+			#interrupt-cells = <3>;
+		};
+
+		/* A map's entry for it has a unit address of one cell. */
+		small: controller@2000 {
+			compatible = "test,controller";
+			interrupt-controller;
+			#address-cells = <1>;
+			#interrupt-cells = <1>;
+		};
+
+		/* Takes interrupts, but is neither a controller nor a nexus. */
+		neither: controller@3000 {
+			#interrupt-cells = <1>;
+		};
+
+		/* Two controllers; "interrupts" is for software that does not know the other property. */
+		device@0 {
+			reg = <0x0 0x10>;
+			interrupts = <0 99 4>;
+			interrupts-extended = <&gic 0 1 4>, <&small 7>, <&gic 1 2 4>, <&gic 2 3 4>, <&neither 1>;
+		};
+
+		/* The second entry is one cell short. */
+		device@10 {
+			reg = <0x10 0x10>;
+			interrupts-extended = <&gic 0 1 4>, <&gic 0 2>;
+		};
+
+		/* The first entry's parent does not exist, so where the second starts is not known. */
+		device@20 {
+			reg = <0x20 0x10>;
+			interrupts-extended = <0xdead 1>, <&small 1>;
+		};
+
+		/* A nexus: two bits of the address and two of the line choose the entry, each of another length. */
+		slots: bus@4000 {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			#interrupt-cells = <1>;
+			interrupt-map-mask = <0x30 0x3>;
+			interrupt-map = <0x00 1  &gic 0 10 4>,
+			                <0x10 1  &small 0x55  20>,
+			                <0x20 1  &far 0x7  2>,
+			                <0x20 2  &far 0x8  2>,
+			                <0x30 1  &loop 0x0  1>;
+
+			device@100 {
+				reg = <0x100 0x10>;
+				interrupts = <5>;       /* line 1 under the mask */
+			};
+			device@110 {
+				reg = <0x110 0x10>;
+				interrupts = <1>, <2>;  /* no entry for the second */
+			};
+			device@120 {
+				reg = <0x120 0x10>;
+				interrupts = <1>, <2>;  /* /far has no entry for the second */
+			};
+			device@130 {
+				reg = <0x130 0x10>;
+				interrupts = <1>;
+			};
+			device {                        /* no address: at 0 */
+				interrupts = <1>;
+			};
+		};
+
+		/* A nexus behind the first, without a mask: every bit counts. */
+		far: bus@5000 {
+			#address-cells = <1>;
+			#interrupt-cells = <1>;
+			interrupt-map = <0x7 2  &gic 0 30 4>;
+		};
+
+		/* Leads back to itself. */
+		loop: bus@6000 {
+			#address-cells = <1>;
+			#interrupt-cells = <1>;
+			interrupt-map = <0x0 1  &loop 0x0  1>;
+		};
+
+		/* The first entry's parent does not exist. */
+		bus@7000 {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			#interrupt-cells = <1>;
+			interrupt-map = <0x0 1  0xdead 0 1 4>,
+			                <0x0 2  &gic 0 1 4>;
+
+			device@0 {
+				reg = <0x0 0x10>;
+				interrupts = <2>;
+			};
+		};
+
+		/* The example of the Devicetree Specification v0.4, 2.4.4: two slots with the lines rotated. */
+		pci@8000 {
+			#address-cells = <3>;
+			#size-cells = <2>;
+			#interrupt-cells = <1>;
+			interrupt-map-mask = <0xf800 0 0 7>;
+			interrupt-map = <0x8800 0 0 1  &gic 0 2 1>,
+			                <0x8800 0 0 2  &gic 0 3 1>,
+			                <0x8800 0 0 3  &gic 0 4 1>,
+			                <0x8800 0 0 4  &gic 0 1 1>,
+			                <0x9000 0 0 1  &gic 0 3 1>,
+			                <0x9000 0 0 2  &gic 0 4 1>,
+			                <0x9000 0 0 3  &gic 0 1 1>,
+			                <0x9000 0 0 4  &gic 0 2 1>;
+
+			device@12,0 {
+				reg = <0x9000 0 0  0 0>;
+				interrupts = <3>;
+			};
+		};
+	};
 };

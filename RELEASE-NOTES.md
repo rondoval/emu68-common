@@ -17,6 +17,10 @@ Changes since 2.10.0.
   ARM's address for a device under any other bus, such as the SD controller. The
   addresses of the devices our drivers use on a Pi 3, Pi 4 and CM4 are the same
   as before.
+- **`DT_GetInterrupt()` answers -1 for an interrupt that does not arrive at a GIC**
+  (`devtree.h`). It used to take any controller for one, and gave a wrong number for
+  the devices in the Pi 5's RP1 and for every device of a Pi 3. The numbers on a
+  Pi 4 and CM4 are the same as before.
 - **`dma_addr_reachable()` says no when `dma_mem_init()` found no RAM**
   (`dma_mem.h`). It used to take any address above 2 MiB for reachable, which was
   a guess. The caller now uses a bounce buffer, as it does for other memory that
@@ -37,6 +41,16 @@ Changes since 2.10.0.
   of `cma.resource`) included.
 - **`devtree.h`: `DT_GetBusAddressVirtual()`** gives the 68k address of a block on a
   bus, for example of the window a PCI host bridge opens.
+- **`devtree.h`: `DT_ResolveInterrupt()`** finds the interrupt controller that a
+  node's interrupt arrives at, and the cells that name the interrupt there. It reads
+  `interrupts` and `interrupts-extended`, goes through the `interrupt-map` of every
+  bus on the way, and works with any controller: a GIC, the one of a Pi 3, the Pi 5's
+  RP1. **`DT_ResolvePciInterrupt()`** does the same for INTA to INTD of a PCI host
+  bridge, whose devices have no node.
+- **`devtree.h`: `DT_GetGicNumber()`** converts such an interrupt to the number
+  `gic400.library` takes, or -1 if the controller is no GIC. `DT_GetInterrupt()` is
+  the two in one call. Both are meant to go once drivers can hand the resolved
+  interrupt to an interrupt library as it is.
 - **`devtree.h`: `DT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
   whose root addresses are all 68k addresses. No released Emu68 does yet. The other
   calls ask it themselves and work with either kind of tree.

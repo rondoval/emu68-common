@@ -125,9 +125,7 @@ stack built once (`scripts/docker-build.sh`), for the programs it runs, and `dtc
 Ubuntu: `device-tree-compiler`).
 
 LogicDevtree runs the device tree helpers (`include/devtree.h`) over the trees in `tests/trees/`. Its
-tests state the device tree contract; what the helpers do not do yet is an expected failure that names
-the step to close it, and fails the run once it passes. The plan and what each step changes there:
-section 9.8 of `docs/devicetree-contract-proposal.md` in the stack. A dump of a real machine's tree goes
+tests state the device tree contract. The plan and what each of its steps changes there: section 9.8 of `docs/devicetree-contract-proposal.md` in the stack. A dump of a real machine's tree goes
 through `tests/trees/scrub.py` before it is added.
 
 A logic test fails, and is not skipped, when vamos or the program is missing. A logic program is

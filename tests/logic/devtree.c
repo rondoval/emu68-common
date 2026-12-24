@@ -29,6 +29,8 @@
  *     first                   the name of the first DT_GetProperty()
  *     reg=<index>             DT_GetBaseAddressVirtual()
  *     irq=<index>             DT_GetInterrupt()
+ *     interrupt=<index>       DT_ResolveInterrupt(), and DT_GetGicNumber() of its answer
+ *     pin=<devfn>,<pin>       DT_ResolvePciInterrupt() of the node, a host bridge, and the same
  *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
  *     dma=<address>,<length>  DT_GetDmaWindow64() of 68k memory
  *     dma32=<address>,<length>  DT_GetDmaWindow(), the one-level version
@@ -46,6 +48,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <byteorder.h>
 #include <devtree.h>
 
 #include <emu68test/kv.h>
@@ -53,6 +56,8 @@
 
 #define FIRST_STEP "tree=" /* no other step can run without a tree */
 #define CELL_MISSING 0xFFFFFFFFu /* DT_GetPropertyValueULONG()'s default here */
+#define CELL_TEXT sizeof(" 0x01234567") /* room for one cell of a specifier */
+#define CELLS_SHOWN 4u /* no controller in the trees has a longer specifier */
 
 /* What the steps work on. */
 struct Tree
@@ -92,6 +97,27 @@ static void print_wide(const char *prefix, const char *name, BOOL found, u64 val
 
     snprintf(text, sizeof(text), "0x%08lx%08lx", (ULONG)(value >> 32), (ULONG)value);
     logic_print_text(prefix, name, found ? text : "none");
+}
+
+/**
+ * print_interrupt() - Print a resolved interrupt, or that there is none.
+ * @tree: the program's state.
+ * @prefix: the step's prefix.
+ * @found: whether it was resolved.
+ * @interrupt: the interrupt.
+ */
+static void print_interrupt(struct Tree *tree, const char *prefix, BOOL found, const struct dt_interrupt *interrupt)
+{
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    char text[CELLS_SHOWN * CELL_TEXT] = "none";
+
+    for (ULONG i = 0; found && i < interrupt->cells && i < CELLS_SHOWN; i++)
+        snprintf(text + i * (CELL_TEXT - 1), CELL_TEXT, " 0x%08lx", (ULONG)be32(interrupt->specifier[i]));
+    logic_print_text(prefix, ".controller", found ? (const char *)DT_GetKeyName(interrupt->controller) : "none");
+    logic_print_text(prefix, ".specifier", text);
+
+    s32 number = found ? DT_GetGicNumber(DeviceTreeBase, interrupt) : -1;
+    print_answer(prefix, ".gic", number >= 0, (ULONG)number);
 }
 
 /**
@@ -482,6 +508,48 @@ static BOOL step_irq(void *context, const char *prefix, const char *operands)
 }
 
 /**
+ * step_interrupt() - Ask for the controller of the node's interrupt.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: which interrupt.
+ *
+ * Return: FALSE for operands that are not one number.
+ */
+static BOOL step_interrupt(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct dt_interrupt interrupt = {0};
+    ULONG index;
+
+    if (!logic_numbers(operands, &index, 1))
+        return FALSE;
+    BOOL found = DT_ResolveInterrupt(tree->DeviceTreeBase, tree->key, index, &interrupt);
+    print_interrupt(tree, prefix, found, &interrupt);
+    return TRUE;
+}
+
+/**
+ * step_pin() - Ask where an interrupt pin of the node, a PCI host bridge, goes.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the device and function on the root bus, and the pin.
+ *
+ * Return: FALSE for operands that are not two numbers.
+ */
+static BOOL step_pin(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct dt_interrupt interrupt = {0};
+    ULONG wire[2];
+
+    if (!logic_numbers(operands, wire, LOGIC_COUNT_OF(wire)))
+        return FALSE;
+    BOOL found = DT_ResolvePciInterrupt(tree->DeviceTreeBase, tree->key, wire[0], wire[1], &interrupt);
+    print_interrupt(tree, prefix, found, &interrupt);
+    return TRUE;
+}
+
+/**
  * step_bus() - Ask for the 68k address of a block on the node, a bus.
  * @context: the program's state.
  * @prefix: the step's prefix.
@@ -603,6 +671,8 @@ static const struct LogicStep steps[] = {
     {"first", step_first},
     {"reg", step_reg},
     {"irq", step_irq},
+    {"interrupt", step_interrupt},
+    {"pin", step_pin},
     {"bus", step_bus},
     {"dma", step_dma},
     {"dma32", step_dma32},

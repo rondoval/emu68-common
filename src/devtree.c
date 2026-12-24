@@ -631,85 +631,363 @@ APTR DT_FindCompatible(APTR DeviceTreeBase, APTR after, CONST_STRPTR name, enum 
 	return node;
 }
 
+/* ---- Interrupts ----
+ *
+ * An interrupt is a "specifier", a few cells that mean something to one node
+ * alone: the interrupt parent, whose #interrupt-cells is their number.  That node
+ * is an interrupt controller, which is the answer, or a "nexus": a bus whose
+ * "interrupt-map" says which interrupt of another node each of its own is wired
+ * to.  A PCI host bridge is one; its own interrupts are the four pins INTA to
+ * INTD of the slots. */
+
+#define DT_INTERRUPT_MAPS_MAX 8u /* maps in a row before the tree counts as a loop; the Pi's trees have one */
+
+#define DT_PCI_PIN_FIRST 1u		/* INTA, as a PCI device's specifier names it */
+#define DT_PCI_PIN_LAST 4u		/* INTD */
+#define DT_PCI_INTERRUPT_CELLS 1u /* the specifier is the pin */
+#define DT_PCI_DEVFN_SHIFT 8u	/* device and function in the first cell of a PCI address */
+
+/* A GIC's specifier: <type number flags>. */
+#define DT_GIC_COMPATIBLE "arm,gic-400"
+#define DT_GIC_CELLS_MIN 2u /* type and number */
+#define DT_GIC_TYPE_SPI 0u	/* a shared peripheral interrupt */
+#define DT_GIC_TYPE_PPI 1u	/* a private one of each core */
+#define DT_GIC_SPI_FIRST 32u /* the GIC's number of SPI 0 */
+#define DT_GIC_PPI_FIRST 16u /* and of PPI 0 */
+
+/* Cells in a row: what is left of a property, or a part of one. */
+struct dt_cells
+{
+	const __be32 *at;
+	u32 count;
+};
+
+/* The cells of a property; none if it is missing. */
+static struct dt_cells dt_property_cells(APTR DeviceTreeBase, APTR key, const char *propname)
+{
+	APTR prop = DT_FindProperty(key, (CONST_STRPTR)propname);
+
+	return (struct dt_cells){.at = DT_GetPropValue(prop), .count = DT_GetPropLen(prop) / sizeof(__be32)};
+}
+
+/* The cell @index in CPU order; @def_val behind the last one. */
+static u32 dt_cell(const struct dt_cells *cells, u32 index, u32 def_val)
+{
+	return index < cells->count ? be32(cells->at[index]) : def_val;
+}
+
+/* Take the first @count cells off the list, into @taken; FALSE, nothing taken, if it is shorter. */
+static BOOL dt_take_cells(struct dt_cells *list, u32 count, struct dt_cells *taken)
+{
+	if (count > list->count)
+		return FALSE;
+	*taken = (struct dt_cells){.at = list->at, .count = count};
+	list->at += count;
+	list->count -= count;
+	return TRUE;
+}
+
+/* Take a phandle off the list; the node it names, NULL if there is none. */
+static APTR dt_take_node(APTR DeviceTreeBase, struct dt_cells *list)
+{
+	struct dt_cells phandle;
+
+	if (!dt_take_cells(list, 1, &phandle))
+		return NULL;
+	APTR root = DT_OpenKey((CONST_STRPTR) "/");
+	APTR node = DT_FindByPHandle(DeviceTreeBase, root, be32(*phandle.at));
+	DT_CloseKey(root);
+	return node;
+}
+
+/* Take an interrupt of the node @parent off the list, a specifier as long as that
+ * node says.  FALSE if the list is shorter or the node takes no interrupts. */
+static BOOL dt_take_interrupt(APTR DeviceTreeBase, APTR parent, struct dt_cells *list, struct dt_interrupt *interrupt)
+{
+	const u32 cells = DT_GetPropertyValueULONG(DeviceTreeBase, parent, "#interrupt-cells", 0);
+	struct dt_cells specifier;
+
+	if (cells == 0 || !dt_take_cells(list, cells, &specifier))
+		return FALSE;
+	*interrupt = (struct dt_interrupt){.controller = parent, .specifier = specifier.at, .cells = cells};
+	return TRUE;
+}
+
+/*
+ * dt_interrupt_parent - the node the "interrupts" of @key belong to: the one its
+ * "interrupt-parent" names, or else the node above.  A node above that takes no
+ * interrupts itself passes them on in the same way.  NULL if there is none.
+ */
+static APTR dt_interrupt_parent(APTR DeviceTreeBase, APTR key)
+{
+	while (key != NULL)
+	{
+		struct dt_cells named = dt_property_cells(DeviceTreeBase, key, "interrupt-parent");
+		if (named.count != 0)
+			return dt_take_node(DeviceTreeBase, &named);
+
+		key = DT_GetParent(key);
+		if (DT_FindProperty(key, (CONST_STRPTR) "#interrupt-cells") != NULL)
+			return key;
+	}
+	return NULL;
+}
+
+/*
+ * dt_get_interrupt - the @index-th interrupt of @key as the node itself gives it,
+ * in terms of its interrupt parent, which can still be a nexus.
+ *
+ * "interrupts-extended" names the parent before each specifier, and counts alone
+ * when a node has both properties.  All of "interrupts" have the same parent.
+ */
+static BOOL dt_get_interrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt)
+{
+	const BOOL extended = DT_FindProperty(key, (CONST_STRPTR) "interrupts-extended") != NULL;
+	struct dt_cells list = dt_property_cells(DeviceTreeBase, key, extended ? "interrupts-extended" : "interrupts");
+	APTR parent = extended ? NULL : dt_interrupt_parent(DeviceTreeBase, key);
+
+	/* The entries before the one asked for are read too: each may have another length */
+	do
+	{
+		if (extended)
+			parent = dt_take_node(DeviceTreeBase, &list);
+		if (!dt_take_interrupt(DeviceTreeBase, parent, &list, interrupt))
+			return FALSE;
+	} while (index-- != 0);
+	return TRUE;
+}
+
+/* The unit address of @key: the address cells of its first "reg" record, none without one. */
+static struct dt_cells dt_unit_address(APTR DeviceTreeBase, APTR key)
+{
+	struct dt_cells reg = dt_property_cells(DeviceTreeBase, key, "reg");
+	const u32 cells = DT_GetPropertyValueULONG(DeviceTreeBase, DT_GetParent(key), "#address-cells", 2);
+
+	if (reg.count > cells)
+		reg.count = cells;
+	return reg;
+}
+
+/*
+ * dt_map_matches - whether an entry of an "interrupt-map" is for the interrupt looked for.
+ *
+ * An entry starts with its child side, @child: the unit address of a device on the
+ * nexus, then the specifier of one of that device's interrupts.  The interrupt looked
+ * for is the same two things, @address and the specifier in @interrupt.  The two are
+ * compared cell by cell, under the nexus's "interrupt-map-mask", @mask:
+ *
+ *     @child    address cells   specifier cells
+ *     wanted    @address        @interrupt->specifier
+ *     @mask     one cell for each of them
+ *
+ * Only the bits set in the mask have to be equal.  The Pi's PCIe slots have the mask
+ * <0 0 0 7>: the three address cells do not count, so an entry is for every device in
+ * the slot, and the specifier, the pin, is compared in its low three bits.
+ */
+static BOOL dt_map_matches(const struct dt_cells *child, const struct dt_cells *mask, const struct dt_cells *address,
+						   const struct dt_interrupt *interrupt)
+{
+	/* An interrupt of the nexus has a specifier of fixed length; the cells before it are the address */
+	const u32 address_cells = child->count - interrupt->cells;
+
+	for (u32 i = 0; i < child->count; i++)
+	{
+		/* A device without a unit address counts as the one at 0 */
+		const u32 wanted = i < address_cells ? dt_cell(address, i, 0) : be32(interrupt->specifier[i - address_cells]);
+		const u32 differing = wanted ^ be32(child->at[i]);  /* the bits that are not equal */
+		const u32 compared = dt_cell(mask, i, 0xFFFFFFFFu); /* the bits that count: all, where there is no mask */
+
+		if ((differing & compared) != 0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * dt_map_interrupt - follow the wire of an interrupt from a nexus to the next node.
+ *
+ * A nexus handles no interrupts.  It is a bus whose interrupt wires lead on to
+ * another node, and its "interrupt-map" is the wiring table: one entry per wire,
+ * "this interrupt here is that interrupt there".  This call looks up one wire.
+ *
+ * The PCIe slot of a CM4 has four wires, INTA to INTD (1 to 4), all to the GIC:
+ *
+ *     here (the child side)      there (the parent side)
+ *     address   specifier        node    address   specifier
+ *     0 0 0     1                &gic    -         0 143 4
+ *     0 0 0     2                &gic    -         0 144 4
+ *     0 0 0     3                &gic    -         0 145 4
+ *     0 0 0     4                &gic    -         0 146 4
+ *
+ * A device in the slot raises INTB: @interrupt is specifier 2 of the PCIe bridge.
+ * The second entry matches, and @interrupt becomes specifier <0 144 4> of the GIC.
+ *
+ * In the tree the table is one row of cells without separators.  How many cells
+ * each part has is written elsewhere:
+ *
+ *     here: address, specifier     the nexus's #address-cells, #interrupt-cells (3 and 1)
+ *     node                         one cell, the node's phandle
+ *     there: address, specifier    the same two properties of that node (none and 3)
+ *
+ * So the entries can differ in length, and the table can only be read from its start.
+ *
+ * On success @interrupt is the one there, and @address is the address there: that
+ * node can be a nexus as well, and its table is then searched for these two.  FALSE,
+ * both unchanged, if no entry matches or the table is broken before one does.
+ */
+static BOOL dt_map_interrupt(APTR DeviceTreeBase, struct dt_interrupt *interrupt, struct dt_cells *address)
+{
+	const APTR nexus = interrupt->controller;
+	const u32 child_cells = DT_GetPropertyValueULONG(DeviceTreeBase, nexus, "#address-cells", 0) + interrupt->cells;
+	const struct dt_cells mask = dt_property_cells(DeviceTreeBase, nexus, "interrupt-map-mask");
+	struct dt_cells map = dt_property_cells(DeviceTreeBase, nexus, "interrupt-map"); /* what is left to read of the table */
+	struct dt_cells child; /* the "here" of an entry: address and specifier */
+
+	/* One entry per round.  Every take below removes the cells it returns from the start of @map. */
+	while (dt_take_cells(&map, child_cells, &child))
+	{
+		/* The "there": first the node, as its properties say how long the rest is */
+		struct dt_cells parent_address;
+		struct dt_interrupt wired;
+		APTR parent = dt_take_node(DeviceTreeBase, &map);
+		const u32 parent_cells = DT_GetPropertyValueULONG(DeviceTreeBase, parent, "#address-cells", 0);
+
+		/* The rest is taken before the entry is compared: @map has to be at the next entry for the
+		 * next round.  With an unknown node the length is unknown, and the search ends. */
+		if (!dt_take_cells(&map, parent_cells, &parent_address) ||
+			!dt_take_interrupt(DeviceTreeBase, parent, &map, &wired))
+			break;
+
+		/* Is "here" the interrupt looked for?  Then the answer is "there". */
+		if (dt_map_matches(&child, &mask, address, interrupt))
+		{
+			*interrupt = wired;
+			*address = parent_address;
+			return TRUE;
+		}
+	}
+
+	Kprintf("[devtree] %s: %s has no %s\n", __func__, DT_GetKeyName(nexus),
+			DT_FindProperty(nexus, (CONST_STRPTR) "interrupt-map") != NULL ? "usable interrupt-map entry" : "interrupt-map");
+	return FALSE;
+}
+
+/* Follow the maps until the interrupt is one of an interrupt controller; FALSE if
+ * a node on the way is neither that nor a nexus with an entry for it. */
+static BOOL dt_to_controller(APTR DeviceTreeBase, struct dt_interrupt *interrupt, struct dt_cells *address)
+{
+	for (u32 maps = 0; maps <= DT_INTERRUPT_MAPS_MAX; maps++)
+	{
+		if (DT_FindProperty(interrupt->controller, (CONST_STRPTR) "interrupt-controller") != NULL)
+			return TRUE;
+		if (!dt_map_interrupt(DeviceTreeBase, interrupt, address))
+			return FALSE;
+	}
+	Kprintf("[devtree] %s: the interrupt-maps up to %s do not end\n", __func__, DT_GetKeyName(interrupt->controller));
+	return FALSE;
+}
+
+/**
+ * DT_ResolveInterrupt() - Find the controller a node's interrupt arrives at, and its name there.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @key: the node.
+ * @index: which of the node's interrupts, from 0.
+ * @interrupt: gets the controller and the specifier; unchanged on failure.
+ *
+ * Return: TRUE if found; FALSE if the node has no such interrupt or its way does not end at a controller.
+ */
+BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt)
+{
+	struct dt_interrupt found;
+	struct dt_cells address = dt_unit_address(DeviceTreeBase, key);
+
+	if (!dt_get_interrupt(DeviceTreeBase, key, index, &found))
+	{
+		Kprintf("[devtree] %s: %s has no usable interrupt %lu\n", __func__, DT_GetKeyName(key), (ULONG)index);
+		return FALSE;
+	}
+	if (!dt_to_controller(DeviceTreeBase, &found, &address))
+		return FALSE;
+	*interrupt = found;
+	return TRUE;
+}
+
+/**
+ * DT_ResolvePciInterrupt() - Find the controller an interrupt pin of a PCI host bridge is wired to.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @bridge: the host bridge's node, which has the "interrupt-map".
+ * @devfn: the device on the root bus the pin arrives from, device << 3 | function.
+ * @pin: 1 = INTA to 4 = INTD.
+ * @interrupt: gets the controller and the specifier; unchanged on failure.
+ *
+ * Return: TRUE if found; FALSE if the node is no such bridge, has no entry for the pin, or the way from
+ * there does not end at a controller.
+ */
+BOOL DT_ResolvePciInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt)
+{
+	/* What a node of the device would say: a "reg" in configuration space, and "interrupts" */
+	const __be32 unit_address[DT_PCI_ADDRESS_CELLS] = {be32(devfn << DT_PCI_DEVFN_SHIFT), 0, 0};
+	const __be32 specifier[DT_PCI_INTERRUPT_CELLS] = {be32(pin)};
+	struct dt_cells address = {.at = unit_address, .count = DT_PCI_ADDRESS_CELLS};
+	struct dt_interrupt found = {.controller = bridge, .specifier = specifier, .cells = DT_PCI_INTERRUPT_CELLS};
+
+	if (pin < DT_PCI_PIN_FIRST || pin > DT_PCI_PIN_LAST ||
+		DT_GetPropertyValueULONG(DeviceTreeBase, bridge, "#address-cells", 0) != DT_PCI_ADDRESS_CELLS ||
+		DT_GetPropertyValueULONG(DeviceTreeBase, bridge, "#interrupt-cells", 0) != DT_PCI_INTERRUPT_CELLS)
+	{
+		Kprintf("[devtree] %s: %s has no interrupt pin %lu\n", __func__, DT_GetKeyName(bridge), (ULONG)pin);
+		return FALSE;
+	}
+	/* The first map always counts: from there on the specifier is one in the tree, not the one above */
+	if (!dt_map_interrupt(DeviceTreeBase, &found, &address) || !dt_to_controller(DeviceTreeBase, &found, &address))
+		return FALSE;
+	*interrupt = found;
+	return TRUE;
+}
+
+/**
+ * DT_GetGicNumber() - Convert a resolved interrupt to the number gic400.library knows it by.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @interrupt: the interrupt, from one of the two calls above.
+ *
+ * Return: the absolute number (SPI + 32, PPI + 16); -1 if the controller is no GIC-400 or the
+ * interrupt neither an SPI nor a PPI.
+ */
+s32 DT_GetGicNumber(APTR DeviceTreeBase, const struct dt_interrupt *interrupt)
+{
+	if (interrupt->cells < DT_GIC_CELLS_MIN ||
+		!DT_IsCompatible(DeviceTreeBase, interrupt->controller, (CONST_STRPTR)DT_GIC_COMPATIBLE))
+	{
+		Kprintf("[devtree] %s: %s is no GIC\n", __func__, DT_GetKeyName(interrupt->controller));
+		return -1;
+	}
+
+	const u32 type = be32(interrupt->specifier[0]);
+	const u32 number = be32(interrupt->specifier[1]);
+	KprintfT("[devtree] %s: type %lu, number %lu\n", __func__, (ULONG)type, (ULONG)number);
+
+	switch (type)
+	{
+	case DT_GIC_TYPE_SPI:
+		return (s32)(number + DT_GIC_SPI_FIRST);
+	case DT_GIC_TYPE_PPI:
+		return (s32)(number + DT_GIC_PPI_FIRST);
+	default:
+		return -1;
+	}
+}
+
 /**
  * DT_GetInterrupt() - Find the GIC number of a node's interrupt.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @key: the node.
- * @index: which entry of the node's "interrupts", from 0.
+ * @index: which of the node's interrupts, from 0.
  *
- * Takes the interrupt parent for a GIC without a check.
- *
- * Return: the absolute number (SPI + 32, PPI + 16); -1 if the entry or the interrupt parent is missing.
+ * Return: DT_GetGicNumber() of the interrupt; -1 also if the node has no such interrupt.
  */
 s32 DT_GetInterrupt(APTR DeviceTreeBase, APTR key, u32 index)
 {
-	/* The interrupt parent is the node named by the nearest "interrupt-parent" at
-	 * or above this one.  Its #interrupt-cells is the length of one entry of
-	 * "interrupts".  The parent is the GIC, whose entry is <type number flags>. */
-	APTR named_at = dt_find_up(DeviceTreeBase, key, (CONST_STRPTR) "interrupt-parent");
-	const u32 phandle = DT_GetPropertyValueULONG(DeviceTreeBase, named_at, "interrupt-parent", 0);
+	struct dt_interrupt interrupt;
 
-	APTR root = DT_OpenKey((CONST_STRPTR) "/");
-	APTR interrupt_parent = DT_FindByPHandle(DeviceTreeBase, root, phandle);
-	const u32 interrupt_cells = DT_GetPropertyValueULONG(DeviceTreeBase, interrupt_parent, "#interrupt-cells", 0);
-	DT_CloseKey(root);
-
-	if (interrupt_parent == NULL || interrupt_cells < 2)
-	{
-		Kprintf("[devtree] %s: Failed to find a usable interrupt-parent\n", __func__);
-		return -1;
-	}
-
-	APTR prop = DT_FindProperty(key, (CONST_STRPTR) "interrupts");
-	if (prop == NULL)
-	{
-		Kprintf("[devtree] %s: Failed to find interrupts property\n", __func__);
-		return -1;
-	}
-
-	const __be32 *interrupts = DT_GetPropValue(prop);
-	const u32 len = DT_GetPropLen(prop);
-
-	if (len / sizeof(__be32) < (index + 1) * interrupt_cells)
-	{
-		Kprintf("[devtree] %s: Interrupt index out of range\n", __func__);
-		return -1;
-	}
-
-	const __be32 *ptr = interrupts + index * interrupt_cells;
-
-	const u32 interrupt_type = be32(ptr[0]);
-	u32 interrupt_number = be32(ptr[1]);
-
-	if (interrupt_type == 0)
-		interrupt_number += 32u; // SPI
-	else if (interrupt_type == 1)
-		interrupt_number += 16u; // PPI
-
-#ifdef TRACE
-	const u32 interrupt_flags = interrupt_cells >= 3 ? be32(ptr[2]) : 0;
-	char *trigger;
-	switch (interrupt_flags & 0xf)
-	{
-	case 1:
-		trigger = "edge rising";
-		break;
-	case 2:
-		trigger = "edge falling";
-		break;
-	case 4:
-		trigger = "level high";
-		break;
-	case 8:
-		trigger = "level low";
-		break;
-	default:
-		trigger = "unknown";
-		break;
-	}
-
-	KprintfT("[devtree] %s: Found interrupt: irq=%lu trigger=%s\n", __func__, (ULONG)interrupt_number, trigger);
-#endif
-
-	return (s32)interrupt_number;
+	return DT_ResolveInterrupt(DeviceTreeBase, key, index, &interrupt) ? DT_GetGicNumber(DeviceTreeBase, &interrupt) : -1;
 }

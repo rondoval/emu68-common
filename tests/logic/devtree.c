@@ -39,8 +39,21 @@
  *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
  *     region=<name>           DT_GetEmu68Range(), whatever the node
  *     guest                   DT_HasGuestRanges(), whatever the node
- *     timer                   DT_GetSystemTimer(), whatever the node
+ *     clock                   DT_GetClock(), whatever the node
  *     debug-port              DT_GetDebugPort(), whatever the node
+ *
+ * Steps for a clock whose registers are a block of memory:
+ *
+ *     hpet=<capabilities>,<period>,<configuration>
+ *                             makes the block an HPET with these registers, and the
+ *                             chosen node's "reg" its address
+ *     time=<high>,<low>,<advance>
+ *                             get_time() of the clock the step clock found: its counter
+ *                             starts at <high>:<low> and runs <advance> ticks with each
+ *                             read of a word
+ *     delay=<high>,<low>,<advance>,<us>
+ *                             delay_us() on that clock, with the counter as for time=;
+ *                             answers how many ticks it ran
  *
  * An answer of "nothing" prints as none.
  */
@@ -55,21 +68,63 @@
 
 #include <byteorder.h>
 #include <devtree.h>
+#include <timing.h>
 
 #include <emu68test/kv.h>
 #include <emu68test/logic.h>
+
+#include "counter.h"
 
 #define FIRST_STEP "tree=" /* no other step can run without a tree */
 #define CELL_MISSING 0xFFFFFFFFu /* DT_GetPropertyValueULONG()'s default here */
 #define CELL_TEXT sizeof(" 0x01234567") /* room for one cell of a specifier */
 #define CELLS_SHOWN 4u /* no controller in the trees has a longer specifier */
 
+#define HPET_WORDS 0x40u    /* the registers up to and with the counter, in words */
+#define HPET_CAPABILITIES 0u /* the places of the registers, in words */
+#define HPET_PERIOD 1u
+#define HPET_CONFIGURATION 4u
+#define HPET_COUNT 0x3Cu
+
 /* What the steps work on. */
 struct Tree
 {
     struct Library *DeviceTreeBase; /* the served tree, NULL before tree= */
     APTR key;                       /* the chosen node */
+    struct clock clock;             /* what the last step clock found */
 };
+
+/* The registers hpet= makes, and how their counter runs. */
+static __le32 hpetRegisters[HPET_WORDS];
+static u64 counter;         /* ticks */
+static ULONG counterStep;   /* how many it runs with each read */
+static ULONG counterReads;  /* since the last time= */
+
+/**
+ * counter_set() - Put a count into the counter's registers.
+ * @count: the count, in ticks.
+ */
+static void counter_set(u64 count)
+{
+    counter = count;
+    hpetRegisters[HPET_COUNT] = le32((u32)count);
+    hpetRegisters[HPET_COUNT + 1] = le32((u32)(count >> 32));
+}
+
+/**
+ * counter_read() - Read a word of the counter, which then runs on.
+ * @address: the word.
+ *
+ * Return: the word, in the CPU's byte order.
+ */
+u32 counter_read(const volatile __le32 *address)
+{
+    const u32 word = le32(*address);
+
+    counterReads++;
+    counter_set(counter + counterStep);
+    return word;
+}
 
 /**
  * print_answer() - Print a number a helper answered, or that it answered nothing.
@@ -415,20 +470,96 @@ static BOOL step_guest(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * step_timer() - Ask where the system timer is.
+ * step_clock() - Ask for the clock, and keep it for time=.
  * @context: the program's state.
  * @prefix: the step's prefix.
  * @operands: none.
  *
  * Return: FALSE for operands.
  */
-static BOOL step_timer(void *context, const char *prefix, const char *operands)
+static BOOL step_clock(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
 
-    struct system_timer *timer = DT_GetSystemTimer(tree->DeviceTreeBase);
-    print_answer(prefix, ".timer", timer != NULL, (ULONG)timer);
+    tree->clock = (struct clock){0};
+    BOOL found = DT_GetClock(tree->DeviceTreeBase, &tree->clock);
+    logic_print_flag(prefix, ".untouched", tree->clock.count == NULL && tree->clock.scale == 0);
+    print_answer(prefix, ".count", found, (ULONG)tree->clock.count);
+    print_answer(prefix, ".scale", found, tree->clock.scale);
+    logic_print_flag(prefix, ".hpet", tree->clock.count == &hpetRegisters[HPET_COUNT]);
     return operands == NULL;
+}
+
+/**
+ * step_hpet() - Make the block of memory an HPET and put it where the node says.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the capabilities, the period and the configuration.
+ *
+ * Return: FALSE for operands that are not three numbers, or a node without "reg".
+ */
+static BOOL step_hpet(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    ULONG registers[3];
+
+    (void)prefix;
+    APTR reg = DT_FindProperty(tree->key, (CONST_STRPTR) "reg");
+    if (!logic_numbers(operands, registers, LOGIC_COUNT_OF(registers)) || reg == NULL)
+        return FALSE;
+    hpetRegisters[HPET_CAPABILITIES] = le32(registers[0]);
+    hpetRegisters[HPET_PERIOD] = le32(registers[1]);
+    hpetRegisters[HPET_CONFIGURATION] = le32(registers[2]);
+    /* The value is in the blob, which is the program's own */
+    *(__be32 *)DT_GetPropValue(reg) = be32((u32)hpetRegisters);
+    return TRUE;
+}
+
+/**
+ * step_time() - Read the time while the counter runs.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the count, high and low half, and how many ticks it runs with each read.
+ *
+ * Return: FALSE for operands that are not three numbers, or a clock that is not the block of memory.
+ */
+static BOOL step_time(void *context, const char *prefix, const char *operands)
+{
+    const struct Tree *tree = context;
+    ULONG count[3];
+
+    if (!logic_numbers(operands, count, LOGIC_COUNT_OF(count)) || tree->clock.count != &hpetRegisters[HPET_COUNT])
+        return FALSE;
+    counter_set((u64)count[0] << 32 | count[1]);
+    counterStep = count[2];
+    counterReads = 0;
+    print_answer(prefix, ".us", TRUE, get_time(&tree->clock));
+    logic_print_number(prefix, ".reads", counterReads);
+    return TRUE;
+}
+
+/**
+ * step_delay() - Wait while the counter runs.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the count, high and low half, how many ticks it runs with each read, and the delay in us.
+ *
+ * Return: FALSE for operands that are not four numbers, or a clock that is not the block of memory.
+ */
+static BOOL step_delay(void *context, const char *prefix, const char *operands)
+{
+    const struct Tree *tree = context;
+    ULONG values[4];
+
+    if (!logic_numbers(operands, values, LOGIC_COUNT_OF(values)) || tree->clock.count != &hpetRegisters[HPET_COUNT])
+        return FALSE;
+    const u64 start = (u64)values[0] << 32 | values[1];
+    counter_set(start);
+    counterStep = values[2];
+    delay_us(&tree->clock, values[3]);
+    logic_print_number(prefix, ".ticks", (ULONG)(counter - start));
+    return TRUE;
 }
 
 /**
@@ -781,8 +912,11 @@ static const struct LogicStep steps[] = {
     {"memory-region", step_memory_region},
     {"region", step_region},
     {"guest", step_guest},
-    {"timer", step_timer},
+    {"clock", step_clock},
     {"debug-port", step_debug_port},
+    {"hpet", step_hpet},
+    {"time", step_time},
+    {"delay", step_delay},
 };
 
 static const struct LogicProgram program = {"devtree", steps, LOGIC_COUNT_OF(steps), print_state};

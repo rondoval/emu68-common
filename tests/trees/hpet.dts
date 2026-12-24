@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * hpet.dts - no board: a PC's tree in the new form, with the HPET as the x86-64 fork of
+ * Emu68 publishes it and no system timer.  The test points the node's "reg" at a block
+ * of memory.
+ */
+/dts-v1/;
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	emu68 {
+		guest-ranges = <1>;
+	};
+
+	hpet: hpet@fed00000 {
+		compatible = "intel,ce4100-hpet";
+		reg = <0xfed00000 0x160>;
+	};
+};

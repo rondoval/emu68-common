@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * hpet-both.dts - no board: hpet.dts with a system timer beside the HPET.
+ */
+/include/ "hpet.dts"
+
+/ {
+	timer@f2003000 {
+		compatible = "brcm,bcm2835-system-timer";
+		reg = <0xf2003000 0x1000>;
+		clock-frequency = <1000000>;
+	};
+};

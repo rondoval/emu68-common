@@ -25,7 +25,8 @@ pytestmark = pytest.mark.logic
 PROGRAM = "tests/logic/LogicDevtree"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
 TREES = ("cm4", "cm4-guest", "pi5", "pi5-guest", "pi3", "pi3-guest")
-MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow")     # for one question each; no device list
+MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow",     # for one question each; no device list
+           "hpet", "hpet-both", "hpet-off", "hpet-today")
 
 PROBE = "0x01000000,0x1000"     # 68k memory every device with DMA reaches: the first page of /memory
 RP1 = "/axi/pcie@1000120000/rp1"
@@ -625,18 +626,135 @@ def test_only_the_new_form_carries_the_flag(ask):
     assert flags == {tree: "yes" if tree.endswith("-guest") else "no" for tree in TREES}
 
 
-# What every print and every wait reads, whatever the driver: the system timer and the debug port (9.7).
+# What every print and every wait reads, whatever the driver: the clock and the debug port (9.7).
 
 @pytest.mark.parametrize("tree, address", [
     ("cm4", 0xF2003000), ("cm4-guest", 0xF2003000), ("pi3", 0xF2003000), ("pi3-guest", 0xF2003000),
     ("pi5", 0xF2003000),            # its ranges lead nowhere: where every older Emu68 has the timer
     ("pi5-guest", 0xF4003000),
-    ("timer-lost", None),           # its ranges lead nowhere either, but this tree follows the contract
-    ("timer-slow", None),           # not at 1 MHz: no older address makes up for that
-    ("shapes", None),               # no such node
+    ("hpet-both", 0xF2003000),      # before the HPET
 ])
-def test_the_system_timer_is_found_whatever_its_status(ask, tree, address):
-    assert number(ask(tree, "timer")[0]["timer"]) == address
+def test_the_clock_of_a_pi_is_the_system_timer_whatever_its_status(ask, tree, address):
+    """The low word of its counter, which counts in us: get_time() reads it as it is."""
+    (clock,) = ask(tree, "clock")
+    assert (number(clock["count"]), number(clock["scale"])) == (address + 4, 0)
+
+
+@pytest.mark.parametrize("tree", [
+    "timer-lost",       # its ranges lead nowhere either, but this tree follows the contract
+    "timer-slow",       # not at 1 MHz: no older address makes up for that
+    "shapes",           # no such node, and no HPET
+])
+def test_a_machine_without_a_usable_clock_has_none(ask, tree):
+    (clock,) = ask(tree, "clock")
+    assert (clock["count"], clock["untouched"]) == ("none", "yes")
+
+
+# The HPET of a PC: its registers, by the specification.
+HPET_CAPABILITIES = 0x8086A701      # Intel's, eight comparators; bit 13: the counter has 64 bits
+HPET_RUNS = 1
+HPET_PERIOD_MAX = 100_000_000       # 10 MHz
+PERIOD_14_MHZ = 69_841_279          # fs per tick: the usual 14.318 MHz
+PERIOD_100_MHZ = 10_000_000
+
+
+def hpet(period: int, capabilities: int = HPET_CAPABILITIES, configuration: int = HPET_RUNS) -> tuple[str, str]:
+    """The steps that make the block of memory the HPET of the tree."""
+    return "open=/hpet@fed00000", f"hpet={capabilities:#x},{period},{configuration}"
+
+
+def us_at(count: int, period: int) -> int:
+    """The time in us at a count, in 32 bits: what get_time() counts from."""
+    return count * period // 10**9 % 2**32
+
+
+@pytest.mark.parametrize("period", [PERIOD_14_MHZ, PERIOD_100_MHZ, HPET_PERIOD_MAX, 1])
+def test_the_clock_of_a_pc_is_the_hpet_with_a_scale_from_its_period(ask, period):
+    *_, clock = ask("hpet", *hpet(period), "clock")
+    assert clock["hpet"] == "yes"
+    assert number(clock["scale"]) == period * 2**32 // 10**9
+
+
+@pytest.mark.parametrize("registers", [
+    pytest.param(hpet(0), id="no period"),
+    pytest.param(hpet(HPET_PERIOD_MAX + 1), id="a period over the limit"),
+    pytest.param(hpet(PERIOD_14_MHZ, capabilities=HPET_CAPABILITIES & ~(1 << 13)), id="32 bits"),
+    pytest.param(hpet(PERIOD_14_MHZ, configuration=0), id="stopped"),
+    pytest.param(hpet(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF), id="nothing answers"),
+])
+def test_an_hpet_that_cannot_tell_the_time_is_no_clock(ask, registers):
+    *_, clock = ask("hpet", *registers, "clock")
+    assert (clock["count"], clock["untouched"]) == ("none", "yes")
+
+
+@pytest.mark.parametrize("tree", [
+    "hpet-off",         # its status counts, unlike the system timer's
+    "hpet-today",       # no address under the root is a 68k address there (8.1)
+])
+def test_an_hpet_a_driver_may_not_take_is_no_clock(ask, tree):
+    *_, clock = ask(tree, *hpet(PERIOD_14_MHZ), "clock")
+    assert (clock["count"], clock["untouched"]) == ("none", "yes")
+
+
+@pytest.mark.parametrize("period", [PERIOD_14_MHZ, PERIOD_100_MHZ, HPET_PERIOD_MAX])
+@pytest.mark.parametrize("count", [0, 1, 0xFFFFFFFF, 0x1_00000000, 0x12_3456789A, 0xFFFF_FFFFFFFF])
+def test_the_time_is_the_whole_count_in_us(ask, period, count):
+    """The scale is rounded down by less than 2**-32 us per tick, so the time is behind by less than 1 us for each
+    2**32 ticks, 5 minutes at 14.318 MHz. Three reads, as the count stands still."""
+    *_, time = ask("hpet", *hpet(period), "clock", f"time={count >> 32:#x},{count & 0xFFFFFFFF:#x},0")
+    behind = (us_at(count, period) - number(time["us"])) % 2**32
+    assert 0 <= behind <= (count >> 32) + 1
+    assert time["reads"] == "3"
+
+
+@pytest.mark.parametrize("high", [0, 0x12, 0xFFFFFFFF])
+@pytest.mark.parametrize("low, reads", [
+    (0xFFFFFFFF, 5),        # the low word wraps between the first high word and the low one
+    (0xFFFFFFFE, 5),        # between the low one and the second high word
+    (0xFFFFFFFD, 3),        # behind both: the halves belong together
+    (0, 3),
+])
+def test_a_wrap_of_the_low_word_between_the_reads_is_seen(ask, high, low, reads):
+    """The answer is a time the counter had while it was read, not one 43 s off."""
+    start = high << 32 | low
+    *_, clock, time = ask("hpet", *hpet(PERIOD_100_MHZ), "clock", f"time={high:#x},{low:#x},1")
+    scale = number(clock["scale"])
+    during = {(start + tick) * scale // 2**32 % 2**32 for tick in range(reads)}
+    assert number(time["us"]) in during
+    assert time["reads"] == str(reads)
+
+
+@pytest.mark.parametrize("period", [PERIOD_14_MHZ, PERIOD_100_MHZ])
+def test_the_microseconds_run_on_across_a_wrap_of_the_low_word(ask, period):
+    """1 ms before the wrap, at it and 1 ms behind it: 1 ms apart, as a deadline needs it."""
+    millisecond = 10**12 // period
+    wrap = 0x7_00000000
+    counts = (wrap - millisecond, wrap - 1, wrap, wrap + millisecond)
+    *_, first, before, at, last = ask("hpet", *hpet(period), "clock",
+                                      *(f"time={count >> 32:#x},{count & 0xFFFFFFFF:#x},0" for count in counts))
+    us = [number(step["us"]) for step in (first, before, at, last)]
+    assert 0 <= us[2] - us[1] <= 1
+    assert 999 <= us[2] - us[0] <= 1001 and 999 <= us[3] - us[2] <= 1001
+
+
+@pytest.mark.parametrize("us", [0, 1, 100])
+@pytest.mark.parametrize("end", [
+    pytest.param(-1_000_000, id="far from the wrap"),
+    pytest.param(-2, id="ends before it"),
+    pytest.param(0, id="ends at it"),
+    pytest.param(2, id="ends behind it"),
+])
+def test_a_delay_ends_when_the_time_wraps_meanwhile(ask, us, end):
+    """The time wraps after 71 minutes. Each look at the clock takes 6 us here, so the first one after the delay's end
+    can be on the other side of the wrap; a delay that compares the time with its end then runs for 71 minutes."""
+    *_, clock = ask("hpet", *hpet(PERIOD_100_MHZ), "clock")
+    wrap = 2**64 // number(clock["scale"]) + 1      # the first count at which the time is 0 again
+    ticks_per_us, ticks_per_read = 100, 200
+    start = wrap + (end - us) * ticks_per_us
+    *_, delay = ask("hpet", *hpet(PERIOD_100_MHZ), "clock",
+                    f"delay={start >> 32:#x},{start & 0xFFFFFFFF:#x},{ticks_per_read},{us}")
+    looks = 3 * ticks_per_read      # three reads each: one look starts the delay, one can start just before its end
+    assert us * ticks_per_us <= int(delay["ticks"]) <= (us + 1) * ticks_per_us + 2 * looks
 
 
 @pytest.mark.parametrize("tree, port", [

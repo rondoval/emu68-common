@@ -1,7 +1,7 @@
 # Numbers from 0x80000000 on that are no peripheral's address: <file> <value> <reason>.
 # Read by emu68-common/scripts/address-literal-check.py, which the stack's build runs.
 
-src/devtree.c 0xF2003000         the system timer of an Emu68 older than the device tree contract: DT_GetSystemTimer() alone
+src/devtree.c 0xF2003000         the system timer of an Emu68 older than the device tree contract: DT_GetClock() alone
 src/devtree.c 0xDEADBEEF         the debug port of an Emu68 that does not say where it is: DT_GetDebugPort() alone
 src/devtree.c 0x80000000         the end of the RAM such an Emu68 maps
 src/dma_mem.c 0x80000000         2 GiB, a limit

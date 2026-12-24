@@ -23,7 +23,7 @@ void gpioSetPull(tGpioRegs *pGpio, u8 index, tGpioPull ePull)
 #define GPPUD_UP 2u
 #define GPPUD_SETTLE_US 2u /* the BCM2835 asks for "150 cycles" around the clock write; 2 is at least 1 us on a 1 us timer */
 
-void gpioSetPullBcm2835(const struct system_timer *timer, tGpioRegs *pGpio, u8 index, tGpioPull ePull)
+void gpioSetPullBcm2835(const struct clock *clock, tGpioRegs *pGpio, u8 index, tGpioPull ePull)
 {
 	u32 reg_index = index / 32;
 	u32 pin_bit = (u32)1 << (index % 32);
@@ -31,9 +31,9 @@ void gpioSetPullBcm2835(const struct system_timer *timer, tGpioRegs *pGpio, u8 i
 
 	/* The pull goes to GPPUD, then a clock bit latches it into the one pin */
 	mmio_write32(control, &pGpio->GPPUD);
-	delay_us(timer, GPPUD_SETTLE_US);
+	delay_us(clock, GPPUD_SETTLE_US);
 	mmio_write32(pin_bit, &pGpio->GPPUDCLK[reg_index]);
-	delay_us(timer, GPPUD_SETTLE_US);
+	delay_us(clock, GPPUD_SETTLE_US);
 	mmio_write32(GPPUD_OFF, &pGpio->GPPUD);
 	mmio_write32(0, &pGpio->GPPUDCLK[reg_index]);
 }

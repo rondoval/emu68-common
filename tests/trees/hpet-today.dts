@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * hpet-today.dts - no board: hpet.dts from an Emu68 that does not say that the
+ * addresses at the root are 68k addresses.
+ */
+/include/ "hpet.dts"
+
+/ {
+	emu68 {
+		/delete-property/ guest-ranges;
+	};
+};

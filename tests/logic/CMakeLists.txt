@@ -5,8 +5,11 @@
 
 # LogicDevtree: the device tree helpers over a blob. devtree.c is built into it with the debug
 # printers off, as its failure paths print and nothing answers at the debug port under vamos;
-# the library's copy is then not linked.
+# the library's copy is then not linked. So is timing.c, whose reads of the counter go to
+# the program's own, which runs on with each of them (counter.h).
 emu68_logic_program(LogicDevtree
-    SOURCES devtree.c ${PROJECT_SOURCE_DIR}/src/devtree.c
+    SOURCES devtree.c ${PROJECT_SOURCE_DIR}/src/devtree.c ${PROJECT_SOURCE_DIR}/src/timing.c
     OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes
             -UDEBUG_SINK -UPROFILE -UDEBUG -UTRACE)
+set_source_files_properties(${PROJECT_SOURCE_DIR}/src/timing.c PROPERTIES
+    COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/counter.h")

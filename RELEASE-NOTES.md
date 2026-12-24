@@ -25,21 +25,24 @@ Changes since 2.10.0.
   (`dma_mem.h`). It used to take any address above 2 MiB for reachable, which was
   a guess. The caller now uses a bounce buffer, as it does for other memory that
   devices cannot reach.
-- **The timing calls take the timer as their first argument** (`timing.h`, `iomem.h`,
+- **The timing calls take the clock as their first argument** (`timing.h`, `iomem.h`,
   `bcm_gpio.h`): `get_time()`, `delay_us()`, `delay_ms()`, `mmio_poll_timeout()` and
-  `gpioSetPullBcm2835()`. They used to read it at a fixed address, which is right only
-  as long as Emu68 maps it there. A driver looks the timer up once, with the new
-  `DT_GetSystemTimer()`, and keeps it.
-- **The probes of `perf.h` read the timer from `struct perf`,** whose first member it
-  now is. `PERF_T0()` and `PERF_T0_IF()` take the `struct perf` first, and
-  `lock_prof_init()` takes the timer. `PERF_ADD()` and the rest are unchanged.
+  `gpioSetPullBcm2835()` take a `const struct clock *`. They used to read the Pi's
+  system timer at a fixed address, which is right only as long as Emu68 maps it there.
+  A driver looks its clock up once, with the new `DT_GetClock()`, and keeps the
+  structure.
+- **The probes of `perf.h` read the clock from `struct perf`,** whose first member
+  points to it. `PERF_T0()` and `PERF_T0_IF()` take the `struct perf` first, and
+  `lock_prof_init()` takes the clock. `PERF_ADD()` and the rest are unchanged.
+- **`timing.h` no longer includes `errors.h`.** A file that uses its codes includes it.
 - **`debug_putch()` is gone from `debug.h`.** `debug_vprintf()` prints a format and a
   `va_list`, which is what it was used for. `debug.h` no longer includes `format.h`.
 
 ## New APIs
 
-- **`devtree.h`: `DT_GetSystemTimer()`** finds the Pi's 1 MHz system timer, or answers
-  `NULL` if there is none. It works on every Emu68, the Pi 5's beta included.
+- **`devtree.h`: `DT_GetClock()`** finds the clock of the machine: the 1 MHz system timer
+  of a Pi, on every Emu68, the Pi 5's beta included, or the HPET of a PC. The HPET has
+  been tested on the build host only, and needs an Emu68 that sets `guest-ranges`.
 - **`devtree.h`: `DT_GetDebugPort()`** tells where Emu68 takes the bytes for its log.
   `debug.h` and the test library ask it, so debug output keeps working if Emu68 moves
   the port. Release builds print nothing and do not change.
@@ -87,6 +90,11 @@ Changes since 2.10.0.
 
 `DT_GetDmaWindow()` stays as it was, for `vchiq.device`. New code uses
 `DT_GetDmaWindow64()`, which takes the shorter name when the old call goes.
+
+## Fixes
+
+- **`delay_us()` and `delay_ms()` could wait for 71 minutes** (`timing.h`), if the task was
+  held up at the moment the 32-bit time wrapped, which it does that often.
 
 ---
 

@@ -11,6 +11,7 @@
 #include <byteorder.h>
 #include <debug.h>
 #include <devtree.h>
+#include <iomem.h>
 #include <strutil.h>
 #include <timing.h>
 
@@ -809,29 +810,120 @@ BOOL DT_GetMemoryRegion(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory
 
 #define DT_LEGACY_SYSTEM_TIMER 0xF2003000u /* where every Emu68 without "guest-ranges" maps the system timer */
 #define DT_LEGACY_DEBUG_PORT 0xDEADBEEFu   /* where an Emu68 without "debug-port" has the port */
-#define DT_SYSTEM_TIMER_HZ 1000000u		   /* the calls of timing.h count in us */
+
+/* The BCM2835's system timer. */
+#define DT_SYSTEM_TIMER_HZ 1000000u  /* its only rate: a clock without a scale counts in us */
+#define DT_SYSTEM_TIMER_COUNT 0x04u /* the counter's low word */
+
+/* The HPET, by its specification 1.0a. */
+#define DT_HPET_CAPABILITIES 0x00u
+#define DT_HPET_COUNTER_IS_64_BIT (1u << 13)
+#define DT_HPET_PERIOD 0x04u			 /* the length of a tick, in fs */
+#define DT_HPET_PERIOD_MAX 100000000u	 /* the longest one allowed: 10 MHz */
+#define DT_HPET_CONFIGURATION 0x10u
+#define DT_HPET_COUNTER_RUNS (1u << 0)
+#define DT_HPET_COUNT 0xF0u				 /* the counter's low word */
+#define DT_FS_PER_US 1000000000u
 
 /**
- * DT_GetSystemTimer() - Find the timer that timing.h reads.
+ * dt_get_system_timer() - Find the system timer of a Pi.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @clock: gets the timer; unchanged on failure.
  *
- * Return: its registers; NULL if there is no such timer or it does not run at 1 MHz.
+ * Return: FALSE if there is no such timer or it does not run at 1 MHz.
  */
-struct system_timer *DT_GetSystemTimer(APTR DeviceTreeBase)
+static BOOL dt_get_system_timer(APTR DeviceTreeBase, struct clock *clock)
 {
 	APTR key = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2835-system-timer", DT_STATUS_ANY);
-	const u32 rate = DT_GetPropertyValueULONG(DeviceTreeBase, key, "clock-frequency", 0);
+	if (key == NULL)
+		return FALSE;
 
+	const u32 rate = DT_GetPropertyValueULONG(DeviceTreeBase, key, "clock-frequency", 0);
 	if (rate != DT_SYSTEM_TIMER_HZ)
 	{
-		Kprintf("[devtree] %s: no system timer at 1 MHz (%lu Hz)\n", __func__, (ULONG)rate);
-		return NULL;
+		Kprintf("[devtree] %s: the system timer runs at %lu Hz, not 1 MHz\n", __func__, (ULONG)rate);
+		return FALSE;
 	}
 
-	APTR timer = DT_GetBaseAddressVirtual(DeviceTreeBase, key, 0);
-	if (timer == NULL && !DT_HasGuestRanges(DeviceTreeBase))
-		timer = (APTR)DT_LEGACY_SYSTEM_TIMER;
-	return timer;
+	u8 *registers = DT_GetBaseAddressVirtual(DeviceTreeBase, key, 0);
+	if (registers == NULL && !DT_HasGuestRanges(DeviceTreeBase))
+		registers = (u8 *)DT_LEGACY_SYSTEM_TIMER;
+	if (registers == NULL)
+		return FALSE;
+
+	*clock = (struct clock){.count = (const volatile __le32 *)(registers + DT_SYSTEM_TIMER_COUNT), .scale = 0};
+	return TRUE;
+}
+
+/**
+ * dt_hpet_scale() - Turn the HPET's period into the scale of a clock.
+ * @period: the length of a tick in fs, less than 1 us.
+ *
+ * Divides bit by bit: most modules have no 64-bit division to link.
+ *
+ * Return: @period / 1 us * 2^32, rounded down.
+ */
+static u32 dt_hpet_scale(u32 period)
+{
+	u32 scale = 0;
+
+	for (u32 bit = 0; bit < 32; bit++)
+	{
+		period <<= 1;
+		scale <<= 1;
+		if (period >= DT_FS_PER_US)
+		{
+			period -= DT_FS_PER_US;
+			scale |= 1;
+		}
+	}
+	return scale;
+}
+
+/**
+ * dt_get_hpet() - Find the HPET of a PC.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @clock: gets the HPET's counter; unchanged on failure.
+ *
+ * Writes no register: the HPET has other users, and Emu68 started it.
+ *
+ * Return: FALSE if there is no HPET, or its counter has 32 bits, no valid period or stands still.
+ */
+static BOOL dt_get_hpet(APTR DeviceTreeBase, struct clock *clock)
+{
+	APTR key = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "intel,ce4100-hpet", DT_STATUS_OKAY);
+	if (key == NULL)
+		return FALSE;
+
+	u8 *registers = DT_GetBaseAddressVirtual(DeviceTreeBase, key, 0);
+	if (registers == NULL)
+		return FALSE;
+
+	const u32 capabilities = mmio_read32(registers + DT_HPET_CAPABILITIES);
+	const u32 period = mmio_read32(registers + DT_HPET_PERIOD);
+	const u32 configuration = mmio_read32(registers + DT_HPET_CONFIGURATION);
+	if ((capabilities & DT_HPET_COUNTER_IS_64_BIT) == 0 || (configuration & DT_HPET_COUNTER_RUNS) == 0 ||
+		period == 0 || period > DT_HPET_PERIOD_MAX)
+	{
+		Kprintf("[devtree] %s: unusable: capabilities 0x%08lx, period %lu fs, configuration 0x%08lx\n", __func__,
+				(ULONG)capabilities, (ULONG)period, (ULONG)configuration);
+		return FALSE;
+	}
+
+	*clock = (struct clock){.count = (const volatile __le32 *)(registers + DT_HPET_COUNT), .scale = dt_hpet_scale(period)};
+	return TRUE;
+}
+
+/**
+ * DT_GetClock() - Find the clock that timing.h reads.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @clock: gets the clock; unchanged on failure.
+ *
+ * Return: FALSE if the machine has neither a system timer at 1 MHz nor a usable HPET.
+ */
+BOOL DT_GetClock(APTR DeviceTreeBase, struct clock *clock)
+{
+	return dt_get_system_timer(DeviceTreeBase, clock) || dt_get_hpet(DeviceTreeBase, clock);
 }
 
 /**

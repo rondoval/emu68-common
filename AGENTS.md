@@ -72,7 +72,7 @@ The headers are in `include/`; each says in its comments what it holds. What the
 - `memcpy` (`memory.h`) is not overlap-safe in either direction.
 - New settings readers use `prefs.h`, not their own loop.
 - `scripts/perf-report.py` parses `perf.h`'s timing lines only and ignores the `hist` lines.
-- `timing.h`: the timer is an argument. Look it up once (`DT_GetSystemTimer()`), keep it in the base, unit or controller, and refuse to start without it.
+- `timing.h`: the clock is an argument. Look it up once (`DT_GetClock()`), keep the `struct clock` itself in the base, unit or controller, and refuse to start without one.
 - `perf.h`: call `PERF_T0`/`PERF_ADD` at the measured sites themselves. A component adds no
   wrapper macros of its own around them, lwip included (no `NSPROF_*` layer). Profile a
   semaphore with an embedded `struct lock_prof`.

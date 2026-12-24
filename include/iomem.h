@@ -102,10 +102,10 @@ static inline void mmio_set16(volatile __le16 *addr, u16 set_mask)
  * (0xffffffff), or timeout_us expires (0 = wait forever).  Returns the last
  * value read; the caller judges success by re-testing the mask. */
 #include <timing.h>
-static inline u32 mmio_poll_timeout(const struct system_timer *timer, volatile u32 *ptr, u32 mask, u32 want,
+static inline u32 mmio_poll_timeout(const struct clock *clock, volatile u32 *ptr, u32 mask, u32 want,
 									u32 timeout_us)
 {
-	u32 deadline = get_time(timer) + timeout_us;
+	u32 deadline = get_time(clock) + timeout_us;
 	u32 result;
 
 	for (;;)
@@ -115,7 +115,7 @@ static inline u32 mmio_poll_timeout(const struct system_timer *timer, volatile u
 			break;
 		if (result == 0xffffffffU)
 			break;
-		if (timeout_us && time_deadline_passed(get_time(timer), deadline))
+		if (timeout_us && time_deadline_passed(get_time(clock), deadline))
 			break;
 	}
 

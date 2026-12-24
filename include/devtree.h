@@ -195,18 +195,25 @@ BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel);
 BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *size);
 
 /*
- * The system timer (timing.h): what every delay, deadline and time stamp of a driver
- * reads.  NULL if there is none, or it does not run at 1 MHz: a PC has no such timer.
- * A driver that needs the time then refuses to start.
+ * The clock (timing.h): what every delay, deadline and time stamp of a driver reads.
+ * FALSE, @clock untouched, if the tree names none that can be used.  A driver that needs
+ * the time then refuses to start.
  *
- * Its "status" does not count.  The Pi's firmware marks the node "disabled" on a Pi 3,
- * Pi 4 and CM4, as Linux has a better clock there, and an older Emu68 leaves that.
+ * The first of these that is there:
  *
- * Legacy mode: where the tree leads to no address, as on the first Emu68 builds for the
- * Pi 5, the answer is the address that every older Emu68 has the timer at.
+ *     the system timer of a Pi, which has to run at 1 MHz
+ *     the HPET of a PC, which has to run, with a counter of 64 bits
+ *
+ * The system timer's "status" does not count.  The Pi's firmware marks the node
+ * "disabled" on a Pi 3, Pi 4 and CM4, as Linux has a better clock there, and an older
+ * Emu68 leaves that.
+ *
+ * Legacy mode: where the tree leads to no address for the system timer, as on the first
+ * Emu68 builds for the Pi 5, it is where every older Emu68 has it.  The HPET's node is
+ * directly under the root, where only an Emu68 with "guest-ranges" gives 68k addresses.
  */
-struct system_timer;
-struct system_timer *DT_GetSystemTimer(APTR DeviceTreeBase);
+struct clock;
+BOOL DT_GetClock(APTR DeviceTreeBase, struct clock *clock);
 
 /*
  * Emu68's debug port: a byte written there goes to its log ("debug-port" in

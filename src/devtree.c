@@ -31,6 +31,38 @@ u64 DT_GetNumber(const __be32 *ptr, u32 cells)
 	return value;
 }
 
+/* Cells in a row: what is left of a property, or a part of one. */
+struct dt_cells
+{
+	const __be32 *at;
+	u32 count;
+};
+
+/* The cells of a property; none if it is missing. */
+static struct dt_cells dt_property_cells(APTR DeviceTreeBase, APTR key, const char *propname)
+{
+	APTR prop = DT_FindProperty(key, (CONST_STRPTR)propname);
+
+	return (struct dt_cells){.at = DT_GetPropValue(prop), .count = DT_GetPropLen(prop) / sizeof(__be32)};
+}
+
+/* The cell @index in CPU order; @def_val behind the last one. */
+static u32 dt_cell(const struct dt_cells *cells, u32 index, u32 def_val)
+{
+	return index < cells->count ? be32(cells->at[index]) : def_val;
+}
+
+/* Take the first @count cells off the list, into @taken; FALSE, nothing taken, if it is shorter. */
+static BOOL dt_take_cells(struct dt_cells *list, u32 count, struct dt_cells *taken)
+{
+	if (count > list->count)
+		return FALSE;
+	*taken = (struct dt_cells){.at = list->at, .count = count};
+	list->at += count;
+	list->count -= count;
+	return TRUE;
+}
+
 /**
  * DT_GetPropertyValueULONG() - Read the first cell of a property.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
@@ -42,9 +74,9 @@ u64 DT_GetNumber(const __be32 *ptr, u32 cells)
  */
 u32 DT_GetPropertyValueULONG(APTR DeviceTreeBase, APTR key, const char *propname, u32 def_val)
 {
-	APTR p = DT_FindProperty(key, (CONST_STRPTR)propname);
+	const struct dt_cells value = dt_property_cells(DeviceTreeBase, key, propname);
 
-	return DT_GetPropLen(p) >= sizeof(__be32) ? be32(*(const __be32 *)DT_GetPropValue(p)) : def_val;
+	return dt_cell(&value, 0, def_val);
 }
 
 /**
@@ -156,14 +188,25 @@ struct dt_reg
 	u32 space; /* dt_space() of addr */
 };
 
-/* The space an address of @cells cells is in: memory, I/O or configuration (0)
+/* The space an address is in: memory, I/O or configuration (0)
  * on a PCI bus; other buses have only one, 0. */
-static u32 dt_space(const __be32 *address, u32 cells)
+static u32 dt_space(const struct dt_cells *address)
 {
-	if (cells != DT_PCI_ADDRESS_CELLS)
+	if (address->count != DT_PCI_ADDRESS_CELLS)
 		return 0;
-	const u32 attributes = be32(address[0]);
+	const u32 attributes = be32(address->at[0]);
 	return (attributes & DT_PCI_SPACE_MEMORY) != 0 ? DT_PCI_SPACE_MEMORY : attributes & DT_PCI_SPACE_IO;
+}
+
+/* Take an address of @cells cells off the list, and the space it is in; 0 and 0 if the list is
+ * shorter.  Of a PCI address's three cells the number keeps the last two, the address. */
+static u64 dt_take_address(struct dt_cells *list, u32 cells, u32 *space)
+{
+	struct dt_cells address = {0};
+
+	dt_take_cells(list, cells, &address);
+	*space = dt_space(&address);
+	return DT_GetNumber(address.at, address.count);
 }
 
 /* The @index-th <address, size> record of the "reg" of @key, in the cells of
@@ -173,17 +216,17 @@ static BOOL dt_get_reg(APTR DeviceTreeBase, APTR key, u32 index, struct dt_reg *
 	const APTR bus = DT_GetParent(key);
 	const u32 addr_cells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#address-cells", 2);
 	const u32 size_cells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#size-cells", 1);
-	const u32 record_cells = addr_cells + size_cells;
+	struct dt_cells records = dt_property_cells(DeviceTreeBase, key, "reg");
+	struct dt_cells record;
 
-	APTR prop = DT_FindProperty(key, (CONST_STRPTR) "reg");
-	if (addr_cells == 0 || DT_GetPropLen(prop) / sizeof(__be32) < (index + 1) * record_cells)
-		return FALSE;
+	do
+	{
+		if (addr_cells == 0 || !dt_take_cells(&records, addr_cells + size_cells, &record))
+			return FALSE;
+	} while (index-- != 0);
 
-	const __be32 *rec = (const __be32 *)DT_GetPropValue(prop) + index * record_cells;
-	/* Of a PCI address's three cells the number keeps the last two, the address */
-	reg->addr = DT_GetNumber(rec, addr_cells);
-	reg->size = DT_GetNumber(rec + addr_cells, size_cells);
-	reg->space = dt_space(rec, addr_cells);
+	reg->addr = dt_take_address(&record, addr_cells, &reg->space);
+	reg->size = DT_GetNumber(record.at, record.count);
 	return TRUE;
 }
 
@@ -230,8 +273,7 @@ static BOOL dt_narrow(struct dt_span *span, u64 start, u64 size)
  */
 static BOOL dt_cross(APTR DeviceTreeBase, APTR bus, CONST_STRPTR propname, BOOL to_parent, struct dt_span *span)
 {
-	APTR prop = DT_FindProperty(bus, propname);
-	if (prop == NULL)
+	if (DT_FindProperty(bus, propname) == NULL)
 	{
 		Kprintf("[devtree] %s: %s has no %s to map 0x%lx%08lx with\n", __func__, DT_GetKeyName(bus), propname,
 				(ULONG)(span->addr >> 32), (ULONG)span->addr);
@@ -243,18 +285,17 @@ static BOOL dt_cross(APTR DeviceTreeBase, APTR bus, CONST_STRPTR propname, BOOL 
 	const u32 size_cells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#size-cells", 1);
 	const u32 record_cells = child_cells + parent_cells + size_cells;
 
-	const __be32 *rec = DT_GetPropValue(prop);
-	u32 cells_left = DT_GetPropLen(prop) / sizeof(__be32);
-	if (cells_left == 0) /* an empty property: the same address on both sides */
+	struct dt_cells records = dt_property_cells(DeviceTreeBase, bus, (const char *)propname);
+	struct dt_cells record;
+	if (records.count == 0) /* an empty property: the same address on both sides */
 		return TRUE;
 
-	for (; record_cells != 0 && cells_left >= record_cells; rec += record_cells, cells_left -= record_cells)
+	while (record_cells != 0 && dt_take_cells(&records, record_cells, &record))
 	{
-		const u64 child = DT_GetNumber(rec, child_cells);
-		const u64 parent = DT_GetNumber(rec + child_cells, parent_cells);
-		const u64 size = DT_GetNumber(rec + child_cells + parent_cells, size_cells);
-		const u32 child_space = dt_space(rec, child_cells);
-		const u32 parent_space = dt_space(rec + child_cells, parent_cells);
+		u32 child_space, parent_space;
+		const u64 child = dt_take_address(&record, child_cells, &child_space);
+		const u64 parent = dt_take_address(&record, parent_cells, &parent_space);
+		const u64 size = DT_GetNumber(record.at, record.count);
 		KprintfT("[devtree] %s: %s child=0x%lx%08lx parent=0x%lx%08lx size=0x%lx%08lx\n", __func__, propname,
 				 (ULONG)(child >> 32), (ULONG)child, (ULONG)(parent >> 32), (ULONG)parent, (ULONG)(size >> 32), (ULONG)size);
 
@@ -518,13 +559,12 @@ BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *si
 	if (key == NULL)
 		return FALSE;
 
-	APTR prop = DT_FindProperty(key, name);
-	BOOL found = DT_GetPropLen(prop) >= 2u * sizeof(__be32);
+	const struct dt_cells region = dt_property_cells(DeviceTreeBase, key, (const char *)name);
+	const BOOL found = region.count >= 2;
 	if (found)
 	{
-		const __be32 *v = DT_GetPropValue(prop);
-		*base = be32(v[0]);
-		*size = be32(v[1]);
+		*base = be32(region.at[0]);
+		*size = be32(region.at[1]);
 	}
 	DT_CloseKey(key);
 	return found;
@@ -603,8 +643,8 @@ APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle)
 	/* The search ends at a NULL @key at once: DT_GetChild(NULL) would start at the root's children */
 	for (APTR node = key; node != NULL; node = dt_next(DeviceTreeBase, key, node))
 	{
-		APTR p = DT_FindProperty(node, (CONST_STRPTR) "phandle");
-		if (DT_GetPropLen(p) >= sizeof(__be32) && be32(*(const __be32 *)DT_GetPropValue(p)) == phandle)
+		const struct dt_cells own = dt_property_cells(DeviceTreeBase, node, "phandle");
+		if (own.count != 0 && be32(*own.at) == phandle)
 			return node;
 	}
 	return NULL;
@@ -654,38 +694,6 @@ APTR DT_FindCompatible(APTR DeviceTreeBase, APTR after, CONST_STRPTR name, enum 
 #define DT_GIC_TYPE_PPI 1u	/* a private one of each core */
 #define DT_GIC_SPI_FIRST 32u /* the GIC's number of SPI 0 */
 #define DT_GIC_PPI_FIRST 16u /* and of PPI 0 */
-
-/* Cells in a row: what is left of a property, or a part of one. */
-struct dt_cells
-{
-	const __be32 *at;
-	u32 count;
-};
-
-/* The cells of a property; none if it is missing. */
-static struct dt_cells dt_property_cells(APTR DeviceTreeBase, APTR key, const char *propname)
-{
-	APTR prop = DT_FindProperty(key, (CONST_STRPTR)propname);
-
-	return (struct dt_cells){.at = DT_GetPropValue(prop), .count = DT_GetPropLen(prop) / sizeof(__be32)};
-}
-
-/* The cell @index in CPU order; @def_val behind the last one. */
-static u32 dt_cell(const struct dt_cells *cells, u32 index, u32 def_val)
-{
-	return index < cells->count ? be32(cells->at[index]) : def_val;
-}
-
-/* Take the first @count cells off the list, into @taken; FALSE, nothing taken, if it is shorter. */
-static BOOL dt_take_cells(struct dt_cells *list, u32 count, struct dt_cells *taken)
-{
-	if (count > list->count)
-		return FALSE;
-	*taken = (struct dt_cells){.at = list->at, .count = count};
-	list->at += count;
-	list->count -= count;
-	return TRUE;
-}
 
 /* Take a phandle off the list; the node it names, NULL if there is none. */
 static APTR dt_take_node(APTR DeviceTreeBase, struct dt_cells *list)

@@ -13,19 +13,27 @@
  *     alias=<name>            DT_GetAlias(), then DT_OpenKey()
  *     symbol=<label>          DT_OpenSymbol()
  *     phandle=<number>        DT_FindByPHandle() from the root
+ *     find=<name>             the first DT_FindCompatible() a driver may take
+ *     next=<name>             the one after the chosen node
+ *     find-any=<name>         the same two whatever the node's status
+ *     next-any=<name>
  *     parent                  DT_GetParent()
  *     child                   the first DT_GetChild()
  *
  * Steps that ask about it:
  *
  *     compatible=<name>       DT_IsCompatible()
+ *     available               DT_IsAvailable()
  *     cell=<property>         DT_GetPropertyValueULONG(), CELL_MISSING without it
  *     value=<property>        whether the property is there, its length and whether it has a value
  *     first                   the name of the first DT_GetProperty()
  *     reg=<index>             DT_GetBaseAddressVirtual()
  *     irq=<index>             DT_GetInterrupt()
- *     dma=<address>,<length>  DT_GetDmaWindow() and DT_GetDmaAddress() of 68k memory
+ *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
+ *     dma=<address>,<length>  DT_GetDmaWindow64() of 68k memory
+ *     dma32=<address>,<length>  DT_GetDmaWindow(), the one-level version
  *     region=<name>           DT_GetEmu68Range(), whatever the node
+ *     guest                   DT_HasGuestRanges(), whatever the node
  *
  * An answer of "nothing" prints as none.
  */
@@ -69,6 +77,21 @@ static void print_answer(const char *prefix, const char *name, BOOL found, ULONG
         kv_hex(key, value);
     else
         kv_str(key, "none");
+}
+
+/**
+ * print_wide() - Print a 64-bit number a helper answered, or that it answered nothing.
+ * @prefix: the step's prefix.
+ * @name: the fact's name, from its dot.
+ * @found: whether there was an answer.
+ * @value: the answer.
+ */
+static void print_wide(const char *prefix, const char *name, BOOL found, u64 value)
+{
+    char text[sizeof("0x0123456789abcdef")];
+
+    snprintf(text, sizeof(text), "0x%08lx%08lx", (ULONG)(value >> 32), (ULONG)value);
+    logic_print_text(prefix, name, found ? text : "none");
 }
 
 /**
@@ -202,6 +225,79 @@ static BOOL step_phandle(void *context, const char *prefix, const char *operands
 }
 
 /**
+ * choose_compatible() - Choose a node that is compatible with a name.
+ * @tree: the program's state.
+ * @name: the name, or NULL.
+ * @onward: whether to go on behind the chosen node, or start at the root.
+ * @status: which nodes to take.
+ *
+ * Return: FALSE without a name.
+ */
+static BOOL choose_compatible(struct Tree *tree, const char *name, BOOL onward, enum dt_status_test status)
+{
+    if (name == NULL)
+        return FALSE;
+    tree->key = DT_FindCompatible(tree->DeviceTreeBase, onward ? tree->key : NULL, (CONST_STRPTR)name, status);
+    return TRUE;
+}
+
+/**
+ * step_find() - Choose the first node with a name that a driver may take.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the name.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_find(void *context, const char *prefix, const char *operands)
+{
+    (void)prefix;
+    return choose_compatible(context, operands, FALSE, DT_STATUS_OKAY);
+}
+
+/**
+ * step_next() - Choose the next node with a name that a driver may take.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the name.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_next(void *context, const char *prefix, const char *operands)
+{
+    (void)prefix;
+    return choose_compatible(context, operands, TRUE, DT_STATUS_OKAY);
+}
+
+/**
+ * step_find_any() - Choose the first node with a name, whatever its status.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the name.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_find_any(void *context, const char *prefix, const char *operands)
+{
+    (void)prefix;
+    return choose_compatible(context, operands, FALSE, DT_STATUS_ANY);
+}
+
+/**
+ * step_next_any() - Choose the next node with a name, whatever its status.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the name.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_next_any(void *context, const char *prefix, const char *operands)
+{
+    (void)prefix;
+    return choose_compatible(context, operands, TRUE, DT_STATUS_ANY);
+}
+
+/**
  * step_parent() - Choose the node above.
  * @context: the program's state.
  * @prefix: the step's prefix.
@@ -253,6 +349,38 @@ static BOOL step_compatible(void *context, const char *prefix, const char *opera
         return FALSE;
     logic_print_flag(prefix, ".compatible", DT_IsCompatible(tree->DeviceTreeBase, tree->key, (CONST_STRPTR)operands));
     return TRUE;
+}
+
+/**
+ * step_available() - Ask whether a driver may take the node.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_available(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    logic_print_flag(prefix, ".available", DT_IsAvailable(tree->DeviceTreeBase, tree->key));
+    return operands == NULL;
+}
+
+/**
+ * step_guest() - Ask whether the tree says that it follows the contract.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_guest(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    logic_print_flag(prefix, ".guest", DT_HasGuestRanges(tree->DeviceTreeBase));
+    return operands == NULL;
 }
 
 /**
@@ -354,6 +482,26 @@ static BOOL step_irq(void *context, const char *prefix, const char *operands)
 }
 
 /**
+ * step_bus() - Ask for the 68k address of a block on the node, a bus.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the block's address, high and low half, and its length.
+ *
+ * Return: FALSE for operands that are not three numbers.
+ */
+static BOOL step_bus(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG block[3];
+
+    if (!logic_numbers(operands, block, LOGIC_COUNT_OF(block)))
+        return FALSE;
+    APTR address = DT_GetBusAddressVirtual(tree->DeviceTreeBase, tree->key, (u64)block[0] << 32 | block[1], block[2]);
+    print_answer(prefix, ".address", address != NULL, (ULONG)address);
+    return TRUE;
+}
+
+/**
  * step_dma() - Ask how the node's device reaches 68k memory.
  * @context: the program's state.
  * @prefix: the step's prefix.
@@ -365,19 +513,39 @@ static BOOL step_dma(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
     ULONG span[2];
-    u32 bus = 0;
-    u32 start = 0;
-    u32 end = 0;
-    u32 address = 0;
+    struct dt_dma_window window = {0};
 
     if (!logic_numbers(operands, span, LOGIC_COUNT_OF(span)))
         return FALSE;
-    BOOL window = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, span[0], span[1], &bus, &start, &end);
-    print_answer(prefix, ".bus", window, bus);
-    print_answer(prefix, ".start", window, start);
-    print_answer(prefix, ".end", window, end);
-    BOOL reached = DT_GetDmaAddress(tree->DeviceTreeBase, tree->key, span[0], span[1], &address);
-    print_answer(prefix, ".address", reached, address);
+    BOOL reached = DT_GetDmaWindow64(tree->DeviceTreeBase, tree->key, span[0], span[1], &window);
+    print_wide(prefix, ".bus", reached, span[0] + window.offset);
+    print_answer(prefix, ".start", reached, window.start);
+    print_answer(prefix, ".end", reached, window.end);
+    return TRUE;
+}
+
+/**
+ * step_dma32() - Ask the one-level version of step_dma()'s question.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the memory's address and length.
+ *
+ * Return: FALSE for operands that are not two numbers.
+ */
+static BOOL step_dma32(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG span[2];
+    u32 bus = 0;
+    u32 start = 0;
+    u32 end = 0;
+
+    if (!logic_numbers(operands, span, LOGIC_COUNT_OF(span)))
+        return FALSE;
+    BOOL reached = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, span[0], span[1], &bus, &start, &end);
+    print_answer(prefix, ".bus", reached, bus);
+    print_answer(prefix, ".start", reached, start);
+    print_answer(prefix, ".end", reached, end);
     return TRUE;
 }
 
@@ -417,10 +585,29 @@ static void print_state(const void *context, const char *prefix)
 }
 
 static const struct LogicStep steps[] = {
-    {"tree", step_tree},     {"open", step_open},   {"alias", step_alias}, {"symbol", step_symbol},
-    {"phandle", step_phandle}, {"parent", step_parent}, {"child", step_child}, {"compatible", step_compatible},
-    {"cell", step_cell},     {"value", step_value}, {"first", step_first}, {"reg", step_reg},
-    {"irq", step_irq},       {"dma", step_dma},     {"region", step_region},
+    {"tree", step_tree},
+    {"open", step_open},
+    {"alias", step_alias},
+    {"symbol", step_symbol},
+    {"phandle", step_phandle},
+    {"find", step_find},
+    {"next", step_next},
+    {"find-any", step_find_any},
+    {"next-any", step_next_any},
+    {"parent", step_parent},
+    {"child", step_child},
+    {"compatible", step_compatible},
+    {"available", step_available},
+    {"cell", step_cell},
+    {"value", step_value},
+    {"first", step_first},
+    {"reg", step_reg},
+    {"irq", step_irq},
+    {"bus", step_bus},
+    {"dma", step_dma},
+    {"dma32", step_dma32},
+    {"region", step_region},
+    {"guest", step_guest},
 };
 
 static const struct LogicProgram program = {"devtree", steps, LOGIC_COUNT_OF(steps), print_state};

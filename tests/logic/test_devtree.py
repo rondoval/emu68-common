@@ -27,6 +27,7 @@ pytestmark = pytest.mark.logic
 PROGRAM = "tests/logic/LogicDevtree"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
 TREES = ("cm4", "cm4-guest", "pi5", "pi5-guest", "pi3", "pi3-guest")
+MADE_UP = ("pi3-regions", "shapes")     # for one question each; no device list
 
 PROBE = "0x01000000,0x1000"     # 68k memory every device with DMA reaches: the first page of /memory
 RP1 = "/axi/pcie@1000120000/rp1"
@@ -135,21 +136,13 @@ RP1_DEVICES = ("rp1-xhci0", "rp1-xhci1", "rp1-gpio")
 
 def _gaps() -> dict[tuple[str, str, str], str]:
     """The known gaps: (tree, device, fact) -> the step of section 9.2 that closes it, and what is wrong."""
-    gaps = {("cm4", "sd", "reg"): "1b: /emmc2bus is not rewritten, and its host address is taken for a 68k one",
-            ("pi5-guest", "hvs", "reg"): "1b: the root has no ranges, which is taken for a bus that maps nothing"}
+    gaps = {}
     for tree in ("pi5", "pi5-guest"):
         for device in RP1_DEVICES:
-            gaps[tree, device, "reg"] = "1b: the walk stops after one level, with a PCI address"
             gaps[tree, device, "irq"] = "1c: the RP1's own number is taken for a GIC number"
-        for device in RP1_DEVICES[:2]:
-            gaps[tree, device, "dma"] = "1b: the walk stops after one level, and the bus address needs 64 bits"
     for tree in ("pi3", "pi3-guest"):
         for device in DEVICES[tree]:
             gaps[tree, device.name, "irq"] = "1c: the armctrl controller's number is taken for a GIC number"
-    for tree in ("cm4", "pi5", "pi3"):
-        for device in DEVICES[tree]:
-            if device.dma not in ((), UNREACHED):
-                gaps.setdefault((tree, device.name, "dma"), "1b: no legacy mode that cuts the window to /memory")
     return gaps
 
 
@@ -176,7 +169,7 @@ def blobs(tmp_path_factory) -> Path:
     if shutil.which("dtc") is None:
         pytest.fail("dtc is not installed (Debian and Ubuntu: device-tree-compiler)")
     where = tmp_path_factory.mktemp("trees")
-    for tree in TREES:
+    for tree in (*TREES, *MADE_UP):
         done = subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(where / f"{tree}.dtb"),
                                str(SOURCES / f"{tree}.dts")], capture_output=True, text=True)
         assert done.returncode == 0, f"{tree}.dts: {done.stderr}"
@@ -210,8 +203,7 @@ def number(text: str) -> int | None:
 
 
 def window(step: dict[str, str]) -> Window | None:
-    """What a dma= step printed."""
-    assert step["bus"] == step["address"], "DT_GetDmaWindow() and DT_GetDmaAddress() disagree"
+    """What a dma= or dma32= step printed."""
     if step["bus"] == "none":
         return None
     return Window(number(step["start"]), number(step["end"]), number(step["bus"]))
@@ -246,24 +238,148 @@ def test_every_known_gap_names_a_fact_that_is_asserted():
     assert set(GAPS) <= asserted
 
 
-def test_a_pci_device_on_the_cm4_reaches_memory_through_the_bridge(ask):
-    """The new form's inbound window, PCI address = 68k address (R6), from the bridge's own dma-ranges."""
-    _, step = ask("cm4-guest", "open=/scb/pcie@7d500000/pci@0,0", f"dma={PROBE}")
-    assert number(step["bus"]) == 0x01000000
-
-
-@pytest.mark.xfail(reason="1b: the bridge's window is not cut by /scb's dma-ranges above it", strict=True,
-                   raises=AssertionError)
 def test_a_pci_device_on_the_cm4_reaches_exactly_the_ram(ask):
+    """The new form: the bridge's inbound window, PCI address = 68k address (R6), cut by /scb above it (R5)."""
     _, step = ask("cm4-guest", "open=/scb/pcie@7d500000/pci@0,0", f"dma={PROBE}")
     assert window(step) == CM4_RAM[0]
 
 
-@pytest.mark.xfail(reason="1b: the bus address needs 64 bits", strict=True, raises=AssertionError)
 def test_a_pci_device_on_todays_cm4_tree_reaches_memory_where_the_firmware_put_it(ask):
     """The standard walk's answer; the override to PCI address = 68k address is the PCIe module's (8.1)."""
     _, step = ask("cm4", "open=/scb/pcie@7d500000/pci@0,0", f"dma={PROBE}")
-    assert number(step["bus"]) == 0x4_01000000
+    assert window(step) == Window(0x01000000, 0x79800000, 0x4_01000000)
+
+
+@pytest.mark.parametrize("tree, bridge, inside, address", [
+    ("cm4-guest", "/scb/pcie@7d500000", "0,0xc0000000,0x4000000", 0xFA000000),
+    ("cm4-guest", "/scb", "6,0,0x4000000", 0xFA000000),
+    ("pi5-guest", "/axi/pcie@1000110000", "0,0xc0000000,0x30000000", 0x80000000),
+    ("pi5-guest", "/axi", "0x1b,0,0x30000000", 0x80000000),
+    # An old Emu68: the record leads above 4 GiB, and that is how the PCIe module knows (8.1)
+    ("cm4", "/scb/pcie@7d500000", "0,0xc0000000,0x4000000", None),
+    ("cm4", "/scb", "6,0,0x4000000", None),
+    ("pi5", "/axi", "0x1b,0x80000000,0x30000000", None),
+])
+def test_the_68k_address_of_a_bridges_window(ask, tree, bridge, inside, address):
+    """From the PCI address through the bridge, and from the address the bridge is programmed with."""
+    _, step = ask(tree, f"open={bridge}", f"bus={inside}")
+    assert number(step["address"]) == address
+
+
+def test_a_window_larger_than_its_record_has_no_address(ask):
+    _, whole, over, none, nowhere, no_bus = ask("cm4-guest", "open=/scb", "bus=6,0x3fff000,0x1000", "bus=6,0x3fff000,0x1001",
+                                                "bus=6,0,0", "open=/nothing", "bus=0,0,1")
+    assert [number(step["address"]) for step in (whole, over, none, no_bus)] == [0xFDFFF000, None, None, None]
+
+
+def test_emu68s_regions_above_memory_are_within_reach(ask):
+    """A board with 1 GiB: vchiq's pool in the cma zone and the RTG memory lie above the end of /memory, and the
+    VideoCore reaches them. Chip RAM and what lies above the regions stay out."""
+    _, pool, rtg, chip, above = ask("pi3-regions", "symbol=vchiq", "dma=0x39200000,0x54000", "dma=0x39600000,0x1000000",
+                                    "dma=0x00200000,0x1000", "dma=0x3a600000,0x1000")
+    assert window(pool) == Window(0x01000000, 0x3A600000, 0xF9200000)
+    assert window(rtg) == Window(0x01000000, 0x3A600000, 0xF9600000)
+    assert (window(chip), window(above)) == (None, None)
+
+
+@pytest.mark.parametrize("tree, end", [("cm4", 0x40000000), ("cm4-guest", 0x40000000), ("pi3", 0x3F000000)])
+def test_the_one_level_call_answers_vchiq_as_before(ask, tree, end):
+    """DT_GetDmaWindow() until step 2d: the record as it stands, not cut to the RAM."""
+    start = 0x01000000 if tree.endswith("-guest") else 0
+    _, step, over = ask(tree, "symbol=vchiq", f"dma32={PROBE}", "dma32=0x3ffff000,0x1001")
+    assert window(step) == Window(start, end, 0xC1000000)
+    assert window(over) is None
+
+
+def test_the_one_level_call_has_no_answer_past_32_bits(ask):
+    _, step = ask("cm4", "open=/scb/pcie@7d500000/pci@0,0", f"dma32={PROBE}")
+    assert window(step) is None
+
+
+def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -> set[str]:
+    """The nodes the lookup steps through, which has to end before @most."""
+    suffix = "-any" if any_status else ""
+    nodes = [step["node"] for step in ask(tree, f"find{suffix}={name}", *[f"next{suffix}={name}"] * most)]
+    count = nodes.index("(null)")
+    assert len(set(nodes[:count])) == count, "a node came twice"
+    return set(nodes[:count])
+
+
+@pytest.mark.parametrize("tree, name, okay, others", [
+    ("cm4", "brcm,bcm2711-vchiq", {"mailbox@7e00b840"}, set()),                     # no status
+    ("cm4", "generic-xhci", {"xhci@7e9c0000"}, set()),                              # "okay"
+    ("cm4", "raspberrypi,hevc-dec", {"codec@7eb10000"}, set()),                     # not its first name
+    ("cm4", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),                # Linux does not use it (9.7)
+    ("pi3", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),
+    ("pi5", "brcm,bcm2835-system-timer", {"timer@7c003000"}, set()),
+    ("pi5", "brcm,bcm2712-pcie", {"pcie@1000110000", "pcie@1000120000"}, {"pcie@1000100000"}),
+    ("pi5-guest", "brcm,bcm2712-pcie", {"pcie@1000110000"}, {"pcie@1000100000", "pcie@1000120000"}),    # Emu68's own
+    ("pi5-guest", "snps,dwc3", {"usb@200000", "usb@300000"}, set()),                # below the reserved bridge (R8)
+    ("cm4", "brcm,bcm2711", {""}, set()),                                           # the root
+    ("cm4", "brcm,bcm2711-vch", set(), set()),                                      # a part of a name
+    ("shapes", "test,common", {"device@0", "device@100001000"}, {"device@100002000"}),      # none, "ok"; "fail"
+])
+def test_a_lookup_by_name_finds_every_node_and_honours_status(ask, tree, name, okay, others):
+    assert _found(ask, tree, name) == okay
+    assert _found(ask, tree, name, any_status=True) == okay | others
+
+
+def test_a_node_found_by_alias_can_be_asked_for_its_status(ask):
+    _, okay, _, disabled, _, unset, _, nothing = ask(
+        "cm4", "alias=ethernet0", "available", "open=/soc/timer@7e003000", "available",
+        "alias=mailbox", "available", "open=/nothing", "available")
+    assert [step["available"] for step in (okay, disabled, unset, nothing)] == ["yes", "no", "yes", "no"]
+
+
+# shapes.dts: what the boards' trees do not show.
+
+def test_every_level_narrows_the_window(ask):
+    """/inner's record reaches from 0 to 256 MiB, /outer's from 16 MiB to 528 MiB."""
+    _, step, over = ask("shapes", "find=test,shape", f"dma={PROBE}", "dma=0x0ffff000,0x1001")
+    assert window(step) == Window(0x01000000, 0x10000000, 0x81000000)
+    assert window(over) is None
+
+
+def test_one_unmapped_level_leaves_no_register_address(ask):
+    _, inside, outside = ask("shapes", "find=test,shape", "reg=0", "reg=1")
+    assert (number(inside["reg"]), number(outside["reg"])) == (0xE0080000, None)
+
+
+def test_an_empty_property_keeps_the_address(ask):
+    _, reg, dma = ask("shapes", "open=/outer/same/device@100001000", "reg=0", f"dma={PROBE}")
+    assert number(reg["reg"]) == 0xE0001000
+    assert window(dma) == Window(0x01000000, 0x21000000, 0x01000000)
+
+
+def test_a_bus_without_the_properties_maps_no_registers_but_lets_dma_through(ask):
+    _, reg, dma = ask("shapes", "open=/outer/silent/device@100002000", "reg=0", f"dma={PROBE}")
+    assert reg["reg"] == "none"
+    assert window(dma) == Window(0x01000000, 0x21000000, 0x01000000)
+
+
+def test_dma_that_stops_on_the_way_up_reaches_nothing(ask):
+    _, step = ask("shapes", "open=/dead-end/bus/device", f"dma={PROBE}")
+    assert window(step) is None
+
+
+def test_the_spaces_of_a_pci_bus_are_kept_apart(ask):
+    """The same number in configuration space, I/O and memory; the two kinds of memory are one space."""
+    _, *steps, _, bus = ask("shapes", "open=/outer/pci/device@0", *(f"reg={index}" for index in range(4)),
+                            "open=/outer/pci", "bus=0,0x100,0x100")
+    assert [number(step["reg"]) for step in steps] == [None, 0xE0010100, 0xE0020100, 0xE0020100]
+    assert number(bus["address"]) == 0xE0020100
+
+
+def test_a_pci_device_can_have_a_64_bit_bus_address(ask):
+    _, step = ask("shapes", "open=/outer/pci/device@0", f"dma={PROBE}")
+    assert window(step) == Window(0x01000000, 0x21000000, 0x8_01000000)
+
+
+def test_the_end_of_the_32_bit_space(ask):
+    """Registers up to its last byte, none past it; a window that reaches 4 GiB ends at 0xffffffff."""
+    _, last, past, dma = ask("shapes", "open=/top/device@fffc", "reg=0", "reg=1", "dma=0x80000000,0x1000")
+    assert (number(last["reg"]), number(past["reg"])) == (0xFFFFFFFC, None)
+    assert window(dma) == Window(0x80000000, 0xFFFFFFFF, 0)
 
 
 def test_memory_outside_every_record_is_out_of_reach(ask):
@@ -284,10 +400,10 @@ def test_lookups_that_find_nothing_answer_nothing(ask):
 
 
 def test_questions_about_no_node_answer_nothing(ask):
-    _, compatible, cell, reg, irq, dma = ask("cm4", "open=/nothing", "compatible=simple-bus", "cell=phandle", "reg=0",
-                                             "irq=0", f"dma={PROBE}")
+    _, compatible, cell, reg, irq, dma, dma32 = ask("cm4", "open=/nothing", "compatible=simple-bus", "cell=phandle",
+                                                    "reg=0", "irq=0", f"dma={PROBE}", f"dma32={PROBE}")
     assert (compatible["compatible"], cell["cell"]) == ("no", "0xffffffff")
-    assert (reg["reg"], irq["irq"], window(dma)) == ("none", "none", None)
+    assert (reg["reg"], irq["irq"], window(dma), window(dma32)) == ("none", "none", None, None)
 
 
 def test_any_whole_entry_of_compatible_matches_and_no_part_of_one(ask):
@@ -304,8 +420,8 @@ def test_the_rtg_memory_is_found_where_emu68_sets_it(ask, tree, base, size):
 
 
 def test_only_the_new_form_carries_the_flag(ask):
-    flags = {tree: ask(tree, "open=/emu68", "cell=guest-ranges")[1]["cell"] for tree in TREES}
-    assert flags == {tree: "0x00000001" if tree.endswith("-guest") else "0xffffffff" for tree in TREES}
+    flags = {tree: ask(tree, "guest")[0]["guest"] for tree in TREES}
+    assert flags == {tree: "yes" if tree.endswith("-guest") else "no" for tree in TREES}
 
 
 def test_the_resource_opens_a_node_without_its_unit_address(ask):

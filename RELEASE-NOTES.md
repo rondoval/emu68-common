@@ -1,3 +1,51 @@
+# Release notes - emu68-common 3.0.0
+
+Changes since 2.10.0.
+
+---
+
+## Breaking changes
+
+- **The major version is 3.** A component asks for it with
+  `find_package(Emu68Common 3.0 ...)`; a request for 2.x is refused.
+- **`DT_GetDmaAddress()` is removed.** `DT_GetDmaWindow64()` answers the same
+  question and more. No driver used the old call.
+- **`DT_GetBaseAddressVirtual()` answers `NULL` where it used to answer an address
+  the 68k cannot use** (`devtree.h`). It now goes through every bus up to the root,
+  where it stopped after one. On a Pi 5 it gave a PCI address for a device in the
+  RP1; on a Pi 4 and CM4, whose Emu68 rewrites only `/soc` and `/scb`, it gave the
+  ARM's address for a device under any other bus, such as the SD controller. The
+  addresses of the devices our drivers use on a Pi 3, Pi 4 and CM4 are the same
+  as before.
+- **`dma_addr_reachable()` says no when `dma_mem_init()` found no RAM**
+  (`dma_mem.h`). It used to take any address above 2 MiB for reachable, which was
+  a guess. The caller now uses a bounce buffer, as it does for other memory that
+  devices cannot reach.
+
+## New APIs
+
+- **`devtree.h`: `DT_FindCompatible()`** finds nodes by what they are compatible
+  with, one after another, and passes over those whose `status` says that a driver
+  may not take them. An argument turns that test off, for a device that works
+  although the Pi's firmware marks it `disabled` because Linux does not use it.
+  **`DT_IsAvailable()`** is the test alone, for a node found by its alias.
+- **`devtree.h`: `DT_GetDmaWindow64()`** tells which 68k memory a device reaches by
+  DMA and what to add to a 68k address to get the device's. It goes through the
+  `dma-ranges` of every bus on the way and gives a 64-bit offset, so it also
+  answers for a device behind a PCI bridge or in the Pi 5's RP1. The window ends
+  where the RAM does, Emu68's own regions (RTG memory, the camera buffer, the zone
+  of `cma.resource`) included.
+- **`devtree.h`: `DT_GetBusAddressVirtual()`** gives the 68k address of a block on a
+  bus, for example of the window a PCI host bridge opens.
+- **`devtree.h`: `DT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
+  whose root addresses are all 68k addresses. No released Emu68 does yet. The other
+  calls ask it themselves and work with either kind of tree.
+
+`DT_GetDmaWindow()` stays as it was, for `vchiq.device`. New code uses
+`DT_GetDmaWindow64()`, which takes the shorter name when the old call goes.
+
+---
+
 # Release notes - emu68-common 2.10.0
 
 Changes since 2.9.0.

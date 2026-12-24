@@ -62,11 +62,6 @@ static inline BOOL dma_addr_reachable(struct dma_mem_ctx *ctx, APTR addr, ULONG 
 	if (end < a) /* wrap */
 		return FALSE;
 
-	/* No device-tree region info: degrade to the historical "above Chip RAM"
-	 * heuristic so behaviour is no worse than before this facility existed. */
-	if (ctx->count == 0)
-		return a >= 0x00200000UL;
-
 	for (u32 i = 0; i < ctx->count; i++)
 	{
 		if (a >= ctx->regions[i].start && end <= ctx->regions[i].end)

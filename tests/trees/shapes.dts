@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * shapes.dts - no board: the shapes of a tree that the boards' trees do not have
+ * or do not show, for the walks and the lookup of devtree.h. In the new form.
+ */
+/dts-v1/;
+
+/ {
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	emu68 {
+		guest-ranges = <1>;
+	};
+
+	/* Records that cover each other in part: a window is what all levels share. */
+	outer {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges = <0x1 0x00000000  0x0 0xe0000000  0x0 0x00100000>;
+		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x0 0x20000000>;
+
+		/* Reaches further down than /outer, and not as far up. */
+		inner {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x00000000  0x1 0x00080000  0x00100000>;      /* half of it past /outer's record */
+			dma-ranges = <0x80000000  0x0 0x00000000  0x10000000>;
+
+			device@0 {
+				compatible = "test,shape", "test,common";
+				reg = <0x00000000 0x1000>, <0x00080000 0x1000>;
+			};
+		};
+
+		/* Empty properties: the same addresses on both sides. */
+		same {
+			#address-cells = <2>;
+			#size-cells = <2>;
+			ranges;
+			dma-ranges;
+
+			device@100001000 {
+				compatible = "test,common";
+				status = "ok";
+				reg = <0x1 0x00001000  0x0 0x1000>;
+			};
+		};
+
+		/* Says nothing about DMA: the bus above answers. It maps no registers. */
+		silent {
+			#address-cells = <2>;
+			#size-cells = <2>;
+
+			device@100002000 {
+				compatible = "test,common";
+				status = "fail";
+				reg = <0x1 0x00002000  0x0 0x1000>;
+			};
+		};
+
+		/* A PCI bus: one address in each space, and one record for I/O and one for memory. */
+		pci {
+			#address-cells = <3>;
+			#size-cells = <2>;
+			ranges = <0x01000000 0x0 0x00000000  0x1 0x00010000  0x0 0x00010000>,
+			         <0x42000000 0x0 0x00000000  0x1 0x00020000  0x0 0x00010000>;
+			dma-ranges = <0x43000000 0x8 0x00000000  0x0 0x00000000  0x1 0x00000000>;
+
+			device@0 {
+				/* configuration space, I/O, 32-bit memory, 64-bit memory */
+				reg = <0x00000000 0x0 0x00000000  0x0 0x00000000>,
+				      <0x01000000 0x0 0x00000100  0x0 0x00000100>,
+				      <0x02000000 0x0 0x00000100  0x0 0x00000100>,
+				      <0x03000000 0x0 0x00000100  0x0 0x00000100>;
+			};
+		};
+	};
+
+	/* The end of the 32-bit space, and past it. */
+	top {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x00000000  0x0 0xffff0000  0x00020000>;
+		dma-ranges = <0x00000000  0x0 0x80000000  0x80000000>;
+
+		device@fffc {
+			reg = <0x0000fffc 0x4>, <0x00010000 0x4>;
+		};
+	};
+
+	/* DMA stops here: the bus below has records that lead into a bus without any. */
+	dead-end {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		bus {
+			#address-cells = <2>;
+			#size-cells = <2>;
+			dma-ranges;
+
+			device {
+			};
+		};
+	};
+};

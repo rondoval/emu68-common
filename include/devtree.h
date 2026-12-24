@@ -37,6 +37,35 @@ u32 DT_GetPropertyValueULONG(APTR DeviceTreeBase, APTR key, const char *propname
  */
 BOOL DT_IsCompatible(APTR DeviceTreeBase, APTR key, CONST_STRPTR name);
 
+/*
+ * Whether a driver may take the node: its "status" is absent or "okay".  The
+ * node's own status alone counts: Emu68 marks a bus it keeps for itself as
+ * "reserved", and the devices below it stay free.  FALSE for a NULL key.
+ */
+BOOL DT_IsAvailable(APTR DeviceTreeBase, APTR key);
+
+/* Which nodes a lookup takes. */
+enum dt_status_test
+{
+	DT_STATUS_OKAY, /* only those DT_IsAvailable() lets a driver take */
+	DT_STATUS_ANY,	/* also a "disabled" one, for a device that works although Linux does not use it */
+};
+
+/*
+ * The next node that is compatible with @name (DT_IsCompatible()), after the
+ * node @after; NULL as @after starts at the root.  NULL if there is no further
+ * one.  Every node comes once; the order is the resource's, not that of the
+ * tree's source.  An alias tells equal devices apart, not the order.
+ */
+APTR DT_FindCompatible(APTR DeviceTreeBase, APTR after, CONST_STRPTR name, enum dt_status_test status);
+
+/*
+ * Whether Emu68 says that every address at the root of the tree is a 68k address
+ * ("guest-ranges" in /emu68).  Without it the tree comes from an older Emu68, and
+ * the address helpers below run in their legacy mode, which each describes.
+ */
+BOOL DT_HasGuestRanges(APTR DeviceTreeBase);
+
 /* The path an entry of /aliases names; NULL if there is no such alias. */
 CONST_STRPTR DT_GetAlias(APTR DeviceTreeBase, CONST_STRPTR alias);
 
@@ -52,39 +81,61 @@ APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle);
 
 /*
  * The address the 68k side reaches a node's registers at: the address of the
- * @index-th "reg" record, translated through the "ranges" of the node's parent
- * bus.  NULL if there is no such record or the bus does not map it.
+ * @index-th "reg" record, translated through the "ranges" of every bus from the
+ * node's parent up to the root.  NULL if there is no such record, a bus on the
+ * way does not map it, or the result does not fit 32 bits.
+ *
+ * Legacy mode: an old Emu68 put 68k addresses into the "ranges" of /soc and /scb
+ * alone, so a device under any other bus has none: NULL, not its host address.
  */
 APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index);
 
 /*
- * The address a device (node @key) uses to reach the CPU memory [phys, phys +
- * len) by DMA: translated through the "dma-ranges" of the node's parent bus
- * (on the Pi 4, /soc: the lowest GiB at 0xC0000000).  FALSE if the bus has no
- * "dma-ranges" or no record of it covers the whole span.
+ * As DT_GetBaseAddressVirtual(), for the @len bytes at @addr as the children of
+ * the node @bus see them: one record of each bus on the way has to map them all.
+ * On a PCI bus @addr is a memory address.  For the window of a PCI host bridge.
  */
-BOOL DT_GetDmaAddress(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma);
+APTR DT_GetBusAddressVirtual(APTR DeviceTreeBase, APTR bus, u64 addr, u64 len);
 
 /*
- * As DT_GetDmaAddress(), plus the window the translation came from.
+ * The 68k memory a device reaches by DMA: [start, end), all of it at one offset.
  *
- * A "dma-ranges" record maps one block of CPU memory to one block of bus
- * addresses with a single constant offset.  *cpu_start and *cpu_end are the
- * CPU physical bounds of the record that covered [phys, phys + len), start
- * inclusive, end exclusive: every CPU address in that block is reachable by
- * the device, at its CPU address + (*dma - phys).  Translate one buffer, then
- * test any other buffer against the window instead of looking each one up:
+ *     reachable   = addr >= start && addr < end && size <= end - addr;
+ *     bus address = addr + offset;
  *
- *     reachable = addr >= cpu_start && addr < cpu_end && size <= cpu_end - addr;
- *     bus       = addr + (dma - phys);
+ * The sum is in 64 bits and may wrap; for a device whose addresses have 32 bits,
+ * test the sum, not the offset.
+ */
+struct dt_dma_window
+{
+	u32 start;	/* inclusive */
+	u32 end;	/* exclusive; 0xFFFFFFFF when the window reaches 4 GiB */
+	u64 offset; /* what the device adds to a 68k address */
+};
+
+/*
+ * How a device (node @key) reaches the 68k memory [addr, addr + len): through the
+ * "dma-ranges" of every bus from the root down to the node, starting with the
+ * lowest that has one.  FALSE, @window untouched, if a record is missing on the
+ * way.  Look up one buffer, then test the others against the window.
  *
- * Pi 4, /soc <0xC0000000 0x0 0x00000000 0x40000000>: the lowest GiB, so
- * *cpu_start = 0, *cpu_end = 0x40000000, *dma = phys + 0xC0000000; a buffer
- * above 1 GiB is out of the window.
+ * On a Pi 4 a device under /soc reaches the lowest GiB at 0xC0000000 higher:
+ * start 0x01000000 (Chip RAM and the ROM lie below, out of its reach), end
+ * 0x40000000, offset 0xC0000000.
  *
- * *cpu_end is 0xFFFFFFFF when the record reaches past 4 GiB, and an empty
- * "dma-ranges" (the bus maps everything one to one) gives [0, 0xFFFFFFFF).
- * Both outputs are untouched when FALSE is returned.
+ * Legacy mode: the records of an old Emu68 do not stop where the RAM does, so the
+ * window is cut to the RAM: /memory below 2 GiB, and Emu68's own regions (RTG
+ * memory, the camera buffer, the zone of cma.resource).
+ */
+BOOL DT_GetDmaWindow64(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window);
+
+/*
+ * The one-level version, for vchiq.device alone until it moves to the call above,
+ * which then takes this name.  Do not use it in new code.
+ *
+ * Only the "dma-ranges" of the node's parent count, the bus address *dma has to
+ * fit 32 bits, and the window [*cpu_start, *cpu_end) is not cut to the RAM.  The
+ * outputs are untouched when FALSE is returned.
  */
 BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma, u32 *cpu_start, u32 *cpu_end);
 

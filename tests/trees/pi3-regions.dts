@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * pi3-regions.dts - pi3.dts with the RAM regions Emu68 takes out, DERIVED like
+ * pi3.dts. Emu68 takes them from the top of the RAM block that ends below 1 GiB
+ * (mmu_init(), mmu.c), each with 2 MiB in front of it. A Pi 3 has no block behind
+ * that one, so the regions lie above the end of /memory: on the dumps, with 2 GiB
+ * and more, they lie between two blocks of it.
+ */
+/include/ "pi3.dts"
+
+/ {     /* #address-cells = <1>, #size-cells = <1> */
+	memory@0 {
+		reg = <0x01000000 0x38000000>;                  /* ends at 0x39000000 */
+	};
+
+	emu68 { /* #address-cells = <1>, #size-cells = <1> */
+		vc4-mem = <0x39600000 0x01000000>;              /* 16 MiB, the default */
+
+		cma@0 {
+			reg = <0x39200000 0x00200000>;          /* 2 MiB */
+		};
+	};
+};

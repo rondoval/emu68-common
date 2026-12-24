@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0 OR GPL-2.0+
-"""The code gates (emu68test/gates.py) on the harness's own C: the kv and logic libraries and LogicSelf."""
+"""The code gates (emu68test/gates.py) on the harness's own C, the kv and logic libraries and LogicSelf, and on the
+suite's logic programs."""
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ COMPONENT = Path(__file__).resolve().parents[2]
 TESTING = COMPONENT / "testing"
 GATES = Gates(root=COMPONENT,
               sources=sorted([*TESTING.glob("src/*.c"), *TESTING.glob("selftest/*.c"),
+                              *(COMPONENT / "tests" / "logic").glob("*.c"),
                               *TESTING.glob("include/emu68test/*.h")]),
               allow_list=COMPONENT / "tests" / "complexity-allow.txt")
 

@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * cm4-guest.dts - cm4.dts in the new form of the device tree contract
+ * (emu68-driver-stack/docs/devicetree-contract-proposal.md): the overrides of its
+ * section 5.5, value for value. What the document does not give is marked DERIVED.
+ */
+/include/ "cm4.dts"
+
+/ {     /* #address-cells = <2>, #size-cells = <1> */
+	emu68 {
+		guest-ranges = <1>;                                         /* R10 */
+	};
+
+	soc {   /* #address-cells = <1>, #size-cells = <1>; ranges are in the new form already */
+		dma-ranges = <0xc1000000  0x0 0x01000000  0x3f000000>;
+	};
+
+	scb {   /* #address-cells = <2>, #size-cells = <2> */
+		ranges = <0x0 0x7c000000  0x0 0xf3800000  0x0 0x02000000>,
+		         <0x0 0x7e000000  0x0 0xf2000000  0x0 0x01800000>,
+		         <0x0 0x40000000  0x0 0xf5800000  0x0 0x00800000>,
+		         <0x6 0x00000000  0x0 0xfa000000  0x0 0x04000000>;  /* the PCIe window */
+		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x0 0x78800000>;
+
+		pcie@7d500000 { /* #address-cells = <3>, #size-cells = <2> */
+			ranges     = <0x02000000 0x0 0xc0000000  0x6 0x00000000  0x0 0x04000000>;
+			dma-ranges = <0x02000000 0x0 0x00000000  0x0 0x00000000  0x0 0x80000000>;
+		};
+	};
+
+	emmc2bus {      /* #address-cells = <2>, #size-cells = <1> */
+		ranges     = <0x0 0x7e000000  0x0 0xf2000000  0x1800000>;
+		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x78800000>;
+	};
+
+	/* DERIVED from R2 and R5. The firmware's first record spans the two blocks of /soc,
+	 * so it becomes two. */
+	v3dbus {        /* #address-cells = <1>, #size-cells = <2> */
+		ranges = <0x7c500000  0x0 0xf3d00000  0x0 0x01b00000>,
+		         <0x7e000000  0x0 0xf2000000  0x0 0x01800000>,
+		         <0x40000000  0x0 0xf5800000  0x0 0x00800000>;
+		dma-ranges = <0x01000000  0x0 0x01000000  0x0 0x78800000>;
+	};
+};

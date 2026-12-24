@@ -66,6 +66,7 @@ add_subdirectory(tools)
 # The common test harness: the kv and logic libraries, the emu68test package.
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Emu68CommonTesting.cmake)
 add_subdirectory(testing)
+add_subdirectory(tests/logic)
 
 # Install targets
 install(TARGETS common

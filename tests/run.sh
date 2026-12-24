@@ -3,8 +3,8 @@
 # emu68-common's test suite (README.md): the common test harness's own tests.
 #
 #   run.sh host [pytest options]    the emu68test package on recorded inputs, the kv and logic
-#                                   libraries and the check tools under vamos, the code gates;
-#                                   no Amiga
+#                                   libraries, the check tools and the device tree helpers
+#                                   under vamos, the code gates; no Amiga. Needs dtc.
 #
 # The first run creates tests/.venv from testing/requirements.txt.
 set -e

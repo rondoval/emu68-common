@@ -60,7 +60,7 @@ What the stack's test suites share, so that no component carries its own copy (`
 
 - **`emu68test`**, a Python package for the host side of a pytest suite: the Amiga through amimcp, the install of a build and the restore of the machine's own files, the debug log, baselines, the report, the code gates, traceability, and the pytest plugin with the suites' common options and fixtures. The stack installs it to `share/emu68-testing/`.
 - **`Emu68Common::kv`** (`<emu68test/kv.h>`): the `key=value` output grammar of a test program on the Amiga.
-- **`Emu68Common::logic`** (`<emu68test/logic.h>`) and `emu68_logic_program()`: a component's own sources built as an m68k program and run on the host under vamos, on fake exec and utility bases.
+- **`Emu68Common::logic`** (`<emu68test/logic.h>`) and `emu68_logic_program()`: a component's own sources built as an m68k program and run on the host under vamos, on fake exec and utility bases, with a `devicetree.resource` that serves a blob.
 
 `tests/run.sh host` tests the harness itself and runs `memcheck`, `prefscheck` and `bitcheck` under vamos; it needs no Amiga, only the stack built once. `testing/README.md` says how a component starts a suite on it.
 

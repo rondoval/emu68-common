@@ -9,7 +9,8 @@
  * function modelled goes to a stub, the ones that only keep memory or lists
  * on to the real exec, and any other call ends the run with fail=<the library
  * and LVO>. Signal(), PutMsg() and ReplyMsg() are recorded, and the program
- * records what its own stand-ins see (logic_record()).
+ * records what its own stand-ins see (logic_record()). Code that reads the
+ * device tree gets a devicetree.resource that serves a blob (fakedt.c).
  *
  * A program takes its steps from the command line (steps.c): each argument
  * is name[=operands], made by the program's function for the name, and
@@ -61,6 +62,7 @@ struct Library *fake_library_create(const char *name, ULONG slots, ULONG baseSiz
  * and Disable() nesting now, 0 when the code under test left them balanced. */
 struct ExecBase *logic_exec(void);
 struct Library *logic_utility(void);
+struct Library *logic_devicetree(const void *blob, ULONG size); /* NULL when @blob is no whole tree */
 LONG logic_forbids(void);
 /* The next @count allocations the code under test asks the fake exec for fail. */
 void logic_fail_allocations(ULONG count);

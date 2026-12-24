@@ -61,6 +61,13 @@ Two things follow from `kv.c` printing through stdio:
   `PrintFault()`) sits in the file handle's buffer and would come out after later lines of the
   grammar: follow it with `Flush(Output())`.
 
+## A device tree for a logic program
+
+Code that reads the tree through `devicetree.resource` gets `logic_devicetree(blob, size)`: a base that
+serves a blob `dtc` made, with the resource's own habits (`fakedt.c` lists them; children come last one
+first, and `/soc` opens `/soc@107c000000`). The code under test must have the debug printers compiled out,
+as nothing answers at the debug port under vamos: emu68-common's `tests/logic/CMakeLists.txt` shows how.
+
 ## Starting a suite in a component
 
 1. `tests/conftest.py` says what the suite is and loads the plugin:
@@ -112,10 +119,18 @@ proves first is its business. Two things a suite can add:
 ## Its own tests
 
 `emu68-common/tests/run.sh host`: the package on recorded inputs and a scripted agent
-(`unit/`), LogicSelf, memcheck and prefscheck under vamos (`logic/`), and the code gates over
-the harness's C (`gates/`). No Amiga. It needs the stack built once (`scripts/docker-build.sh`),
-for the programs it runs.
+(`unit/`), LogicSelf, memcheck, prefscheck, bitcheck and LogicDevtree under vamos (`logic/`), and the
+code gates over the harness's C and the suite's logic programs (`gates/`). No Amiga. It needs the
+stack built once (`scripts/docker-build.sh`), for the programs it runs, and `dtc` (Debian and
+Ubuntu: `device-tree-compiler`).
 
-A logic program is checked against the files it is made of: the sources its objects were compiled
+LogicDevtree runs the device tree helpers (`include/devtree.h`) over the trees in `tests/trees/`. Its
+tests state the device tree contract; what the helpers do not do yet is an expected failure that names
+the step to close it, and fails the run once it passes. The plan and what each step changes there:
+section 9.8 of `docs/devicetree-contract-proposal.md` in the stack. A dump of a real machine's tree goes
+through `tests/trees/scrub.py` before it is added.
+
+A logic test fails, and is not skipped, when vamos or the program is missing. A logic program is
+checked against the files it is made of: the sources its objects were compiled
 from and the stack's libraries it links. After a change to `src/`, a suite's host tier fails until
 the stack is rebuilt.

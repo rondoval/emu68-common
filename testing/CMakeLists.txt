@@ -5,7 +5,7 @@
 #
 #   Emu68Common::kv     the output grammar of an Amiga-side test program
 #   Emu68Common::logic  support for a logic test program run under vamos: fake
-#                       exec and utility bases, the step loop
+#                       exec, utility and devicetree bases, the step loop
 #   emu68test           the host side, a Python package, installed to
 #                       share/emu68-testing/
 #
@@ -16,7 +16,7 @@ set(EMU68_TESTING_WARNINGS -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow
     -Wstrict-prototypes)
 
 add_library(kv STATIC src/kv.c)
-add_library(logic STATIC src/fakelib.c src/fakeexec.c src/steps.c)
+add_library(logic STATIC src/fakelib.c src/fakeexec.c src/fakedt.c src/steps.c)
 foreach(library kv logic)
     target_compile_options(${library} PRIVATE -O2 ${EMU68_TESTING_WARNINGS})
     target_include_directories(${library} PUBLIC

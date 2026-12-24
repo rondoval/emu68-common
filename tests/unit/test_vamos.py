@@ -2,6 +2,9 @@
 """Logic programs (emu68test/vamos.py): vamos's command line, staleness from the compiler's depfiles, and
 the step facts."""
 import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -110,3 +113,23 @@ def test_a_depfile_of_an_object_no_longer_linked_is_passed_over_and_a_newer_libr
     assert program.sources() == [source, library] and program.stale() is None
     os.utime(library, (2500, 2500))
     assert program.stale() == library
+
+
+def logic_tier(build_dir: Path, path: str) -> subprocess.CompletedProcess:
+    """One logic test of this suite in a pytest of its own, with @build_dir and PATH=@path."""
+    test = "logic/test_self.py::test_a_passed_check_passes_the_run"
+    return subprocess.run([sys.executable, "-m", "pytest", test, f"--build-dir={build_dir}", "-p", "no:cacheprovider"],
+                          cwd=Path(__file__).resolve().parents[1], env={**os.environ, "PATH": path},
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_a_logic_test_fails_without_vamos(tmp_path):
+    done = logic_tier(tmp_path, str(tmp_path))
+    assert done.returncode == 1 and "vamos is not installed" in done.stdout
+
+
+def test_a_logic_test_fails_without_the_build(tmp_path):
+    (tmp_path / "vamos").write_text("#!/bin/sh\n")     # found on the PATH, never run
+    (tmp_path / "vamos").chmod(0o755)
+    done = logic_tier(tmp_path / "build", str(tmp_path))
+    assert done.returncode == 1 and "LogicSelf is not built" in done.stdout

@@ -10,6 +10,8 @@
 - `testing/` is the stack's common test harness (`testing/README.md`): the `emu68test` Python package, the `Emu68Common::kv` and `Emu68Common::logic` libraries and `emu68_logic_program()`. The components' suites build on it through the install tree. Its own tests: `tests/run.sh host` (no Amiga; needs the stack built). Run them after any change under `testing/`.
 - Changes here can affect multiple downstream repos, so prefer validating through `emu68-driver-stack` if public headers or shared helper semantics change.
 
+- `tests/logic/devtree.c` and `tests/logic/test_devtree.py` test `devtree.h` over the device trees in `tests/trees/`. Run `tests/run.sh host` after any change to it. A test that starts to pass from `GAPS` fails the run: take its entry out. Never add a dump that has not been through `tests/trees/scrub.py`.
+
 ## Build
 
 Build through the superbuild's container wrapper — never host `cmake` (build

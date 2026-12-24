@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * pi3.dts - a Raspberry Pi 3 B's tree in today's form, DERIVED, not a dump: no
+ * Pi 3 was read. It is the kernel's tree (pi3-kernel.dts) with the edits Emu68
+ * 1_1_wip 390e5b6 makes in map_peripheral_ranges(), start_rpi64.c: the first
+ * record of /soc at 0xf2000000, each later one behind it in 2 MiB steps. The same
+ * steps give the CM4's dumped addresses. A real dump should replace both files.
+ */
+/include/ "pi3-kernel.dts"
+
+/ {     /* #address-cells = <1>, #size-cells = <1> */
+	emu68 {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		version = <1 1 0>;
+		dcache-range-ops = <1>;
+	};
+
+	/* ASSUMED: what the firmware leaves the ARM of 1 GiB with its default split,
+	 * from 16 MiB up, and no region taken out for RTG or cma.resource. */
+	memory@0 {
+		reg = <0x01000000 0x3a400000>;
+	};
+
+	soc {
+		ranges = <0x7e000000  0xf2000000  0x01000000>,  /* the peripherals, host 0x3f000000 */
+		         <0x40000000  0xf3000000  0x00001000>;  /* the ARM-local block, host 0x40000000 */
+	};
+};

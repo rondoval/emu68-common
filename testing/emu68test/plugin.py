@@ -229,10 +229,11 @@ def debuglog(request, capture) -> DebugLog:
 
 @pytest.fixture(scope="session")
 def logic_program(request) -> Callable[[str], vamos.Program]:
-    """A logic program by name: skipped without vamos or a build, failed when older than its sources."""
+    """A logic program by name. A test that asks for one fails without vamos, without the build, and when
+    the program is older than its sources: a test that did not run proves nothing."""
     why = vamos.unavailable()
     if why is not None:
-        pytest.skip(why)
+        pytest.fail(why)
     suite = session(request.config).suite
     where = Path(request.config.getoption("--build-dir")) / suite.component / suite.logic_dir
     checked: dict[str, vamos.Program] = {}
@@ -241,7 +242,7 @@ def logic_program(request) -> Callable[[str], vamos.Program]:
         if name not in checked:
             found, why_not = vamos.find(where, name, suite.stack_dir)
             if found is None:
-                (pytest.skip if why_not.startswith("missing") else pytest.fail)(why_not)
+                pytest.fail(why_not)
             checked[name] = found
         return checked[name]
 

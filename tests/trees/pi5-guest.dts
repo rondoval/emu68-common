@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * pi5-guest.dts - pi5.dts in the new form of the device tree contract
+ * (emu68-driver-stack/docs/devicetree-contract-proposal.md): the overrides of its
+ * section 5.5, value for value.
+ *
+ * The /emu68/bcm2712-* nodes stay, as section 8.4 keeps them for a while. V3D has no
+ * record: no driver of ours reads it.
+ */
+/include/ "pi5.dts"
+
+/ {     /* #address-cells = <2>, #size-cells = <2> */
+	emu68 {
+		guest-ranges = <1>;                                         /* R10 */
+	};
+
+	axi {   /* #address-cells = <2>, #size-cells = <2> */
+		ranges = <0x10 0x00000000  0x0 0xf6000000  0x0 0x02000000>,  /* the SoC's peripherals */
+		         <0x1b 0x00000000  0x0 0x80000000  0x0 0x30000000>,  /* the PCIe1 window */
+		         <0x1f 0x00000000  0x0 0xf3000000  0x0 0x00400000>;  /* the RP1 */
+		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x0 0x78000000>;
+
+		pcie@1000110000 {       /* #address-cells = <3>, #size-cells = <2> */
+			ranges     = <0x02000000 0x0 0xc0000000  0x1b 0x00000000  0x0 0x30000000>;
+			dma-ranges = <0x03000000 0x0 0x00000000  0x00 0x00000000  0x0 0x80000000>;
+		};
+
+		pcie@1000120000 {
+			status = "reserved";
+		};
+	};
+
+	soc@107c000000 {        /* #address-cells = <1>, #size-cells = <1> */
+		ranges = <0x00000000  0x0 0xf6000000  0x02000000>,  /* the block of /axi's first record: reset controllers, SD */
+		         <0x7c000000  0x0 0xf4000000  0x02000000>,  /* mailbox, system timer and the rest */
+		         <0x7fff9000  0x0 0xf2480000  0x00003000>;  /* the GIC, where the kernel maps it today */
+	};
+
+	/* R1: a node directly under the root has its own reg in 68k addresses */
+	hvs@107c580000 {
+		reg = <0x0 0xf4580000  0x0 0x0001a000>;
+	};
+};

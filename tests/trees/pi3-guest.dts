@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * pi3-guest.dts - pi3.dts in the new form of the device tree contract
+ * (emu68-driver-stack/docs/devicetree-contract-proposal.md). The document gives no
+ * values for a Pi 3: these follow from its rules R1 to R5. /soc's ranges are in the
+ * new form already.
+ */
+/include/ "pi3.dts"
+
+/ {
+	emu68 {
+		guest-ranges = <1>;                             /* R10 */
+	};
+
+	soc {
+		/* R5: from the start of /memory to its end. The kernel's second record, the
+		 * peripherals at their host address, goes. */
+		dma-ranges = <0xc1000000  0x01000000  0x3a400000>;
+	};
+};

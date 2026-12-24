@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: MPL-2.0 OR GPL-2.0+
+/*
+ * devtree.c - the logic program for the device tree helpers (devtree.h): it
+ * runs them over a blob that the harness's devicetree.resource serves, so
+ * test_devtree.py can judge their answers for every tree in tests/trees/.
+ *
+ *     LogicDevtree tree=<file> <step>...
+ *
+ * Steps that choose the node the later ones work on ("(null)" when there is none):
+ *
+ *     tree=<file>             the blob to serve; the root is chosen. Always the first step.
+ *     open=<path>             DT_OpenKey()
+ *     alias=<name>            DT_GetAlias(), then DT_OpenKey()
+ *     symbol=<label>          DT_OpenSymbol()
+ *     phandle=<number>        DT_FindByPHandle() from the root
+ *     parent                  DT_GetParent()
+ *     child                   the first DT_GetChild()
+ *
+ * Steps that ask about it:
+ *
+ *     compatible=<name>       DT_IsCompatible()
+ *     cell=<property>         DT_GetPropertyValueULONG(), CELL_MISSING without it
+ *     value=<property>        whether the property is there, its length and whether it has a value
+ *     first                   the name of the first DT_GetProperty()
+ *     reg=<index>             DT_GetBaseAddressVirtual()
+ *     irq=<index>             DT_GetInterrupt()
+ *     dma=<address>,<length>  DT_GetDmaWindow() and DT_GetDmaAddress() of 68k memory
+ *     region=<name>           DT_GetEmu68Range(), whatever the node
+ *
+ * An answer of "nothing" prints as none.
+ */
+
+#define __NOLIBBASE__
+#include <proto/devicetree.h>
+#include <exec/libraries.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <devtree.h>
+
+#include <emu68test/kv.h>
+#include <emu68test/logic.h>
+
+#define FIRST_STEP "tree=" /* no other step can run without a tree */
+#define CELL_MISSING 0xFFFFFFFFu /* DT_GetPropertyValueULONG()'s default here */
+
+/* What the steps work on. */
+struct Tree
+{
+    struct Library *DeviceTreeBase; /* the served tree, NULL before tree= */
+    APTR key;                       /* the chosen node */
+};
+
+/**
+ * print_answer() - Print a number a helper answered, or that it answered nothing.
+ * @prefix: the step's prefix.
+ * @name: the fact's name, from its dot.
+ * @found: whether there was an answer.
+ * @value: the answer.
+ */
+static void print_answer(const char *prefix, const char *name, BOOL found, ULONG value)
+{
+    char key[LOGIC_KEY_TEXT];
+
+    logic_key(key, prefix, "%s", name);
+    if (found)
+        kv_hex(key, value);
+    else
+        kv_str(key, "none");
+}
+
+/**
+ * read_file() - Read a whole file.
+ * @name: the file.
+ * @size: set to its size.
+ *
+ * Return: its content, never freed; NULL when it cannot be read.
+ */
+static void *read_file(const char *name, ULONG *size)
+{
+    FILE *file = fopen(name, "rb");
+    if (file == NULL)
+        return NULL;
+
+    void *content = NULL;
+    fseek(file, 0, SEEK_END);
+    long length = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    if (length > 0)
+        content = malloc((size_t)length);
+    if (content != NULL && fread(content, 1, (size_t)length, file) != (size_t)length)
+        content = NULL;
+    fclose(file);
+    *size = (ULONG)length;
+    return content;
+}
+
+/**
+ * step_tree() - Serve a blob and choose its root.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the file.
+ *
+ * Return: FALSE for a file that is no tree.
+ */
+static BOOL step_tree(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG size = 0;
+    void *blob = operands != NULL ? read_file(operands, &size) : NULL;
+
+    (void)prefix;
+    tree->DeviceTreeBase = blob != NULL ? logic_devicetree(blob, size) : NULL;
+    if (tree->DeviceTreeBase == NULL)
+        return FALSE;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    tree->key = DT_OpenKey((CONST_STRPTR) "/");
+    return TRUE;
+}
+
+/**
+ * step_open() - Choose a node by its path.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the path.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_open(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    (void)prefix;
+    if (operands == NULL)
+        return FALSE;
+    tree->key = DT_OpenKey((CONST_STRPTR)operands);
+    return TRUE;
+}
+
+/**
+ * step_alias() - Choose the node an alias names.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the alias.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_alias(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    (void)prefix;
+    if (operands == NULL)
+        return FALSE;
+    CONST_STRPTR path = DT_GetAlias(DeviceTreeBase, (CONST_STRPTR)operands);
+    tree->key = path != NULL ? DT_OpenKey(path) : NULL;
+    return TRUE;
+}
+
+/**
+ * step_symbol() - Choose the node a label names.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the label.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_symbol(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    (void)prefix;
+    if (operands == NULL)
+        return FALSE;
+    tree->key = DT_OpenSymbol(tree->DeviceTreeBase, (CONST_STRPTR)operands);
+    return TRUE;
+}
+
+/**
+ * step_phandle() - Choose the node with a phandle.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the phandle.
+ *
+ * Return: FALSE for operands that are not one number.
+ */
+static BOOL step_phandle(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    ULONG phandle;
+
+    (void)prefix;
+    if (!logic_numbers(operands, &phandle, 1))
+        return FALSE;
+    tree->key = DT_FindByPHandle(DeviceTreeBase, DT_OpenKey((CONST_STRPTR) "/"), phandle);
+    return TRUE;
+}
+
+/**
+ * step_parent() - Choose the node above.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_parent(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    (void)prefix;
+    tree->key = DT_GetParent(tree->key);
+    return operands == NULL;
+}
+
+/**
+ * step_child() - Choose the first child.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_child(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    (void)prefix;
+    tree->key = DT_GetChild(tree->key, NULL);
+    return operands == NULL;
+}
+
+/**
+ * step_compatible() - Ask whether the node is compatible with a name.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the name.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_compatible(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    if (operands == NULL)
+        return FALSE;
+    logic_print_flag(prefix, ".compatible", DT_IsCompatible(tree->DeviceTreeBase, tree->key, (CONST_STRPTR)operands));
+    return TRUE;
+}
+
+/**
+ * step_cell() - Ask for a property's first cell.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the property.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_cell(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+
+    if (operands == NULL)
+        return FALSE;
+    ULONG cell = DT_GetPropertyValueULONG(tree->DeviceTreeBase, tree->key, operands, CELL_MISSING);
+    print_answer(prefix, ".cell", TRUE, cell);
+    return TRUE;
+}
+
+/**
+ * step_value() - Look at a property as the resource shows it.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the property.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_value(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    if (operands == NULL)
+        return FALSE;
+    APTR property = DT_FindProperty(tree->key, (CONST_STRPTR)operands);
+    logic_print_flag(prefix, ".present", property != NULL);
+    logic_print_number(prefix, ".length", DT_GetPropLen(property));
+    logic_print_flag(prefix, ".valued", DT_GetPropValue(property) != NULL);
+    return TRUE;
+}
+
+/**
+ * step_first() - Name the node's first property.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_first(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    logic_print_text(prefix, ".first", (const char *)DT_GetPropName(DT_GetProperty(tree->key, NULL)));
+    return operands == NULL;
+}
+
+/**
+ * step_reg() - Ask for the 68k address of the node's registers.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: which "reg" record.
+ *
+ * Return: FALSE for operands that are not one number.
+ */
+static BOOL step_reg(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG index;
+
+    if (!logic_numbers(operands, &index, 1))
+        return FALSE;
+    APTR address = DT_GetBaseAddressVirtual(tree->DeviceTreeBase, tree->key, index);
+    print_answer(prefix, ".reg", address != NULL, (ULONG)address);
+    return TRUE;
+}
+
+/**
+ * step_irq() - Ask for the node's interrupt number.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: which entry of "interrupts".
+ *
+ * Return: FALSE for operands that are not one number.
+ */
+static BOOL step_irq(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG index;
+
+    if (!logic_numbers(operands, &index, 1))
+        return FALSE;
+    s32 number = DT_GetInterrupt(tree->DeviceTreeBase, tree->key, index);
+    print_answer(prefix, ".irq", number >= 0, (ULONG)number);
+    return TRUE;
+}
+
+/**
+ * step_dma() - Ask how the node's device reaches 68k memory.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the memory's address and length.
+ *
+ * Return: FALSE for operands that are not two numbers.
+ */
+static BOOL step_dma(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG span[2];
+    u32 bus = 0;
+    u32 start = 0;
+    u32 end = 0;
+    u32 address = 0;
+
+    if (!logic_numbers(operands, span, LOGIC_COUNT_OF(span)))
+        return FALSE;
+    BOOL window = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, span[0], span[1], &bus, &start, &end);
+    print_answer(prefix, ".bus", window, bus);
+    print_answer(prefix, ".start", window, start);
+    print_answer(prefix, ".end", window, end);
+    BOOL reached = DT_GetDmaAddress(tree->DeviceTreeBase, tree->key, span[0], span[1], &address);
+    print_answer(prefix, ".address", reached, address);
+    return TRUE;
+}
+
+/**
+ * step_region() - Ask for one of Emu68's memory regions.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the region's name.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_region(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    u32 base = 0;
+    u32 size = 0;
+
+    if (operands == NULL)
+        return FALSE;
+    BOOL found = DT_GetEmu68Range(tree->DeviceTreeBase, (CONST_STRPTR)operands, &base, &size);
+    print_answer(prefix, ".base", found, base);
+    print_answer(prefix, ".size", found, size);
+    return TRUE;
+}
+
+/**
+ * print_state() - The state after a step: the chosen node's name.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ */
+static void print_state(const void *context, const char *prefix)
+{
+    const struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    logic_print_text(prefix, ".node", (const char *)DT_GetKeyName(tree->key));
+}
+
+static const struct LogicStep steps[] = {
+    {"tree", step_tree},     {"open", step_open},   {"alias", step_alias}, {"symbol", step_symbol},
+    {"phandle", step_phandle}, {"parent", step_parent}, {"child", step_child}, {"compatible", step_compatible},
+    {"cell", step_cell},     {"value", step_value}, {"first", step_first}, {"reg", step_reg},
+    {"irq", step_irq},       {"dma", step_dma},     {"region", step_region},
+};
+
+static const struct LogicProgram program = {"devtree", steps, LOGIC_COUNT_OF(steps), print_state};
+
+/**
+ * main() - Take the steps given.
+ * @argc: the argument count.
+ * @argv: the steps.
+ *
+ * Return: logic_main()'s; KV_RC_ENVIRONMENT when the first step does not give a tree.
+ */
+int main(int argc, char **argv)
+{
+    static struct Tree tree;
+
+    if (argc < 2 || strncmp(argv[1], FIRST_STEP, sizeof(FIRST_STEP) - 1) != 0)
+    {
+        kv_begin(program.command);
+        kv_environment("the first step has to be " FIRST_STEP "<file>");
+        return kv_end(KV_RC_ENVIRONMENT);
+    }
+    return logic_main(&program, &tree, argc, argv);
+}

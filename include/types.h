@@ -25,6 +25,13 @@ typedef uint16_t __be16;
 
 typedef ULONG dma_addr_t;
 
+/* An address as a device on the bus uses it, for the CPU to work with.  It is
+ * not always the 68k's address of the same memory, so it is never dereferenced.
+ * A field the device reads from memory holds it as a __le64.  Masks for it are
+ * 64 bits wide, "& ~(bus_addr_t)MASK": the complement of a 32-bit one clears
+ * the high half. */
+typedef u64 bus_addr_t;
+
 #define UINT_MAX 0xffffffffu
 #define USHORT_MAX 0xffffu
 

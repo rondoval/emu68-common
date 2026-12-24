@@ -330,8 +330,9 @@ static BOOL dt_fits_32(const struct dt_span *span)
 /* ---- Legacy mode: what a tree without "guest-ranges" leaves open ----
  *
  * Such a tree comes from an Emu68 that edited it only in part.  Two facts about
- * those builds stand in for the rest; this block and its two callers' tests go
- * when no supported Emu68 lacks the flag. */
+ * those builds stand in for the rest, and the place where they put what is a node
+ * of /reserved-memory now.  This block and the calls into it go when no supported
+ * Emu68 lacks the flag. */
 
 #define DT_LEGACY_RAM_LIMIT 0x80000000u /* those builds map no RAM for the 68k from here on, whatever /memory says */
 
@@ -354,19 +355,72 @@ static u32 dt_legacy_ram_end(u32 end, u64 addr, u64 size)
 	return block_end > end ? block_end : end;
 }
 
-/*
- * dt_legacy_ram - cut the span, at the root, to the RAM of the 68k: from the
- * start of /memory to the end of its last block or of Emu68's last region.
- * FALSE if the span is not inside.
+/* One of Emu68's memory regions as those builds state it. */
+struct dt_legacy_region
+{
+	const char *name;	  /* what its node in /reserved-memory is compatible with */
+	const char *property; /* its property of /emu68; NULL for the zone of cma.resource, a node there */
+	enum dt_cache cache;  /* how those builds map it; the tree does not say */
+};
+
+static const struct dt_legacy_region dt_legacy_regions[] = {
+	{"emu68,cma", NULL, DT_CACHE_UNCACHED},
+	{"emu68,rtg-memory", "vc4-mem", DT_CACHE_WRITE_THROUGH},
+	/* Uncached since October 2026, write-through before.  What a driver does for the
+	 * latter is right for both. */
+	{"emu68,unicam-memory", "unicam-mem", DT_CACHE_WRITE_THROUGH},
+};
+
+#define DT_LEGACY_REGIONS (sizeof(dt_legacy_regions) / sizeof(dt_legacy_regions[0]))
+
+/**
+ * dt_legacy_get_region() - Read one of Emu68's memory regions from /emu68.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @form: which one, and where it is.
+ * @region: gets the region; unchanged on failure.
  *
- * The regions (RTG memory, the camera buffer, the zone of cma.resource) are RAM
- * that devices reach but /memory does not list.  Emu68 takes them from the top of
- * the block that ends below 1 GiB.  With 2 GiB or more another block follows; on a
- * board with 1 GiB or less they are the highest RAM there is.
+ * Return: TRUE if Emu68 has it; FALSE also for one it found no place for, which has the address 0.
+ */
+static BOOL dt_legacy_get_region(APTR DeviceTreeBase, const struct dt_legacy_region *form, struct dt_memory_region *region)
+{
+	u32 base = 0;
+	u32 size = 0;
+
+	if (form->property != NULL)
+	{
+		DT_GetEmu68Range(DeviceTreeBase, (CONST_STRPTR)form->property, &base, &size);
+	}
+	else
+	{
+		struct dt_reg zone = {0};
+		APTR cma = DT_OpenKey((CONST_STRPTR) "/emu68/cma@0");
+		dt_get_reg(DeviceTreeBase, cma, 0, &zone);
+		DT_CloseKey(cma);
+		base = (u32)zone.addr;
+		size = (u32)zone.size;
+	}
+
+	if (base == 0 || size == 0)
+		return FALSE;
+	*region = (struct dt_memory_region){.base = base, .size = size, .cache = form->cache};
+	return TRUE;
+}
+
+/**
+ * dt_legacy_ram() - Cut a span, at the root, to the RAM of the 68k.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @span: the span; its reach is cut.
+ *
+ * The RAM is what lies from the start of /memory to the end of its last block or of
+ * Emu68's last region.  The regions (RTG memory, the camera buffer, the zone of
+ * cma.resource) are RAM that devices reach but /memory does not list.  Emu68 takes
+ * them from the top of the block that ends below 1 GiB.  With 2 GiB or more another
+ * block follows; on a board with 1 GiB or less they are the highest RAM there is.
+ *
+ * Return: FALSE if the span is not inside.
  */
 static BOOL dt_legacy_ram(APTR DeviceTreeBase, struct dt_span *span)
 {
-	static const char *const regions[] = {"vc4-mem", "unicam-mem"};
 	u32 start = DT_LEGACY_RAM_LIMIT;
 	u32 end = 0;
 	struct dt_reg block;
@@ -380,17 +434,12 @@ static BOOL dt_legacy_ram(APTR DeviceTreeBase, struct dt_span *span)
 	}
 	DT_CloseKey(memory);
 
-	for (u32 i = 0; i < sizeof(regions) / sizeof(regions[0]); i++)
+	for (u32 i = 0; i < DT_LEGACY_REGIONS; i++)
 	{
-		u32 base, size;
-		if (DT_GetEmu68Range(DeviceTreeBase, (CONST_STRPTR)regions[i], &base, &size))
-			end = dt_legacy_ram_end(end, base, size);
+		struct dt_memory_region region;
+		if (dt_legacy_get_region(DeviceTreeBase, &dt_legacy_regions[i], &region))
+			end = dt_legacy_ram_end(end, region.base, region.size);
 	}
-
-	APTR cma = DT_OpenKey((CONST_STRPTR) "/emu68/cma@0");
-	if (dt_get_reg(DeviceTreeBase, cma, 0, &block))
-		end = dt_legacy_ram_end(end, block.addr, block.size);
-	DT_CloseKey(cma);
 
 	return start < end && dt_narrow(span, start, end - start);
 }
@@ -651,6 +700,24 @@ APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle)
 }
 
 /**
+ * dt_find_compatible() - Find a node that is compatible with @name in a part of the tree.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @top: the node whose part of the tree is searched.
+ * @node: the first node to look at, @top or one below it; NULL finds nothing.
+ * @name: the entry of "compatible" to look for.
+ * @status: whether a node has to pass DT_IsAvailable().
+ *
+ * Return: the node; NULL if there is none from @node on.
+ */
+static APTR dt_find_compatible(APTR DeviceTreeBase, APTR top, APTR node, CONST_STRPTR name, enum dt_status_test status)
+{
+	while (node != NULL && !(DT_IsCompatible(DeviceTreeBase, node, name) &&
+							 (status == DT_STATUS_ANY || DT_IsAvailable(DeviceTreeBase, node))))
+		node = dt_next(DeviceTreeBase, top, node);
+	return node;
+}
+
+/**
  * DT_FindCompatible() - Find the next node that is compatible with @name.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @after: the node to continue behind, e.g. the last one found; NULL to start at the root.
@@ -662,13 +729,129 @@ APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle)
 APTR DT_FindCompatible(APTR DeviceTreeBase, APTR after, CONST_STRPTR name, enum dt_status_test status)
 {
 	APTR root = DT_OpenKey((CONST_STRPTR) "/");
-	APTR node = after != NULL ? dt_next(DeviceTreeBase, root, after) : root;
+	APTR first = after != NULL ? dt_next(DeviceTreeBase, root, after) : root;
+	APTR node = dt_find_compatible(DeviceTreeBase, root, first, name, status);
 
-	while (node != NULL && !(DT_IsCompatible(DeviceTreeBase, node, name) &&
-							 (status == DT_STATUS_ANY || DT_IsAvailable(DeviceTreeBase, node))))
-		node = dt_next(DeviceTreeBase, root, node);
 	DT_CloseKey(root);
 	return node;
+}
+
+/* ---- What Emu68 keeps back: RAM, and parts of a controller ---- */
+
+/**
+ * dt_region_cache() - Read how Emu68 maps a region of /reserved-memory.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @key: the region's node.
+ *
+ * Return: the mapping; DT_CACHE_UNKNOWN if the node has no "emu68,cache" or another value.
+ */
+static enum dt_cache dt_region_cache(APTR DeviceTreeBase, APTR key)
+{
+	APTR p = DT_FindProperty(key, (CONST_STRPTR) "emu68,cache");
+
+	if (dt_is_string(DeviceTreeBase, p, "write-through"))
+		return DT_CACHE_WRITE_THROUGH;
+	if (dt_is_string(DeviceTreeBase, p, "uncached"))
+		return DT_CACHE_UNCACHED;
+	return DT_CACHE_UNKNOWN;
+}
+
+/**
+ * dt_get_reserved_region() - Read a memory region from its node in /reserved-memory.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @name: what the node is compatible with.
+ * @region: gets the region; unchanged on failure.
+ *
+ * Return: TRUE if there is such a node and the 68k can address all of the region.
+ */
+static BOOL dt_get_reserved_region(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory_region *region)
+{
+	APTR reserved = DT_OpenKey((CONST_STRPTR) "/reserved-memory");
+	APTR key = dt_find_compatible(DeviceTreeBase, reserved, reserved, name, DT_STATUS_OKAY);
+	struct dt_reg reg;
+	APTR base = NULL;
+
+	if (dt_get_reg(DeviceTreeBase, key, 0, &reg))
+	{
+		struct dt_span span = {.addr = reg.addr, .len = reg.size, .space = reg.space};
+		base = dt_to_68k(DeviceTreeBase, reserved, &span);
+	}
+	DT_CloseKey(reserved);
+
+	if (base == NULL)
+		return FALSE;
+	*region = (struct dt_memory_region){
+		.base = (u32)base, .size = (u32)reg.size, .cache = dt_region_cache(DeviceTreeBase, key)};
+	return TRUE;
+}
+
+/**
+ * DT_GetMemoryRegion() - Find a block of RAM that Emu68 keeps back for one use.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @name: what the region is compatible with, e.g. "emu68,rtg-memory".
+ * @region: gets its place, its size and how it is mapped; unchanged on failure.
+ *
+ * Return: TRUE if Emu68 has such a region.
+ */
+BOOL DT_GetMemoryRegion(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory_region *region)
+{
+	if (dt_get_reserved_region(DeviceTreeBase, name, region))
+		return TRUE;
+
+	for (u32 i = 0; i < DT_LEGACY_REGIONS; i++)
+	{
+		if (strcmp((const char *)name, dt_legacy_regions[i].name) == 0)
+			return dt_legacy_get_region(DeviceTreeBase, &dt_legacy_regions[i], region);
+	}
+	return FALSE;
+}
+
+/**
+ * DT_IsPinFree() - Test whether a driver may take a pin of a GPIO controller.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @controller: the controller's node.
+ * @pin: the pin, from 0.
+ *
+ * Return: FALSE if a record of "gpio-reserved-ranges" holds the pin or @controller is NULL; else TRUE.
+ */
+BOOL DT_IsPinFree(APTR DeviceTreeBase, APTR controller, u32 pin)
+{
+	struct dt_cells records = dt_property_cells(DeviceTreeBase, controller, "gpio-reserved-ranges");
+	struct dt_cells record; /* <first count> */
+
+	while (dt_take_cells(&records, 2, &record))
+	{
+		const u32 first = be32(record.at[0]);
+		const u32 count = be32(record.at[1]);
+
+		/* Not pin < first + count: the sum can wrap */
+		if (pin >= first && pin - first < count)
+			return FALSE;
+	}
+	return controller != NULL;
+}
+
+/**
+ * DT_IsDmaChannelFree() - Test whether a driver may take a channel of a DMA controller.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @controller: the controller's node.
+ * @channel: the channel, the number of its bit in the mask.
+ *
+ * Return: TRUE if the controller's mask has the channel, or it has no mask; FALSE for a NULL @controller.
+ */
+BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel)
+{
+	const char *name = "dma-channel-mask";
+
+	/* The SoC's controllers had a property of their own before there was a common one, and
+	 * most of the Pi firmware's nodes have that alone */
+	if (DT_FindProperty(controller, (CONST_STRPTR)name) == NULL)
+		name = "brcm,dma-channel-mask";
+	if (DT_FindProperty(controller, (CONST_STRPTR)name) == NULL)
+		return controller != NULL;
+
+	const struct dt_cells mask = dt_property_cells(DeviceTreeBase, controller, name);
+	return (dt_cell(&mask, channel / 32u, 0) >> (channel % 32u) & 1u) != 0;
 }
 
 /* ---- Interrupts ----

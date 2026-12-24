@@ -34,6 +34,9 @@
  *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
  *     dma=<address>,<length>  DT_GetDmaWindow64() of 68k memory
  *     dma32=<address>,<length>  DT_GetDmaWindow(), the one-level version
+ *     pin-free=<number>       DT_IsPinFree() of the node, a GPIO controller
+ *     channel-free=<number>   DT_IsDmaChannelFree() of the node, a DMA controller
+ *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
  *     region=<name>           DT_GetEmu68Range(), whatever the node
  *     guest                   DT_HasGuestRanges(), whatever the node
  *
@@ -618,7 +621,69 @@ static BOOL step_dma32(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * step_region() - Ask for one of Emu68's memory regions.
+ * step_pin_free() - Ask whether a driver may take a pin of the node, a GPIO controller.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the pin.
+ *
+ * Return: FALSE for operands that are not one number.
+ */
+static BOOL step_pin_free(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG pin;
+
+    if (!logic_numbers(operands, &pin, 1))
+        return FALSE;
+    logic_print_flag(prefix, ".free", DT_IsPinFree(tree->DeviceTreeBase, tree->key, pin));
+    return TRUE;
+}
+
+/**
+ * step_channel_free() - Ask whether a driver may take a channel of the node, a DMA controller.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the channel.
+ *
+ * Return: FALSE for operands that are not one number.
+ */
+static BOOL step_channel_free(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG channel;
+
+    if (!logic_numbers(operands, &channel, 1))
+        return FALSE;
+    logic_print_flag(prefix, ".free", DT_IsDmaChannelFree(tree->DeviceTreeBase, tree->key, channel));
+    return TRUE;
+}
+
+/**
+ * step_memory_region() - Ask for one of Emu68's memory regions, in either form of the tree.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: what the region is compatible with.
+ *
+ * Return: FALSE without it.
+ */
+static BOOL step_memory_region(void *context, const char *prefix, const char *operands)
+{
+    static const char *const caches[] = {
+        [DT_CACHE_UNKNOWN] = "unknown", [DT_CACHE_WRITE_THROUGH] = "write-through", [DT_CACHE_UNCACHED] = "uncached"};
+    struct Tree *tree = context;
+    struct dt_memory_region region = {0};
+
+    if (operands == NULL)
+        return FALSE;
+    BOOL found = DT_GetMemoryRegion(tree->DeviceTreeBase, (CONST_STRPTR)operands, &region);
+    print_answer(prefix, ".base", found, region.base);
+    print_answer(prefix, ".size", found, region.size);
+    logic_print_text(prefix, ".cache", found ? caches[region.cache] : "none");
+    return TRUE;
+}
+
+/**
+ * step_region() - Ask for one of Emu68's memory regions as a property of /emu68.
  * @context: the program's state.
  * @prefix: the step's prefix.
  * @operands: the region's name.
@@ -676,6 +741,9 @@ static const struct LogicStep steps[] = {
     {"bus", step_bus},
     {"dma", step_dma},
     {"dma32", step_dma32},
+    {"pin-free", step_pin_free},
+    {"channel-free", step_channel_free},
+    {"memory-region", step_memory_region},
     {"region", step_region},
     {"guest", step_guest},
 };

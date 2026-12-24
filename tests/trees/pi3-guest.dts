@@ -1,20 +1,53 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * pi3-guest.dts - pi3.dts in the new form of the device tree contract
+ * pi3-guest.dts - pi3-regions.dts in the new form of the device tree contract
  * (emu68-driver-stack/docs/devicetree-contract-proposal.md). The document gives no
- * values for a Pi 3: these follow from its rules R1 to R5. /soc's ranges are in the
- * new form already.
+ * addresses for a Pi 3: these follow from its rules R1 to R5 and its sections 5.6
+ * and 5.7. /soc's ranges are in the new form already.
  */
-/include/ "pi3.dts"
+/include/ "pi3-regions.dts"
 
-/ {
+/ {     /* #address-cells = <1>, #size-cells = <1> */
 	emu68 {
 		guest-ranges = <1>;                             /* R10 */
 	};
 
 	soc {
-		/* R5: from the start of /memory to its end. The kernel's second record, the
-		 * peripherals at their host address, goes. */
-		dma-ranges = <0xc1000000  0x01000000  0x3a400000>;
+		/* R5: from the start of /memory to the end of the last region, which lies above
+		 * it. The kernel's second record, the peripherals at their host address, goes. */
+		dma-ranges = <0xc1000000  0x01000000  0x39600000>;
+
+		gpio@7e200000 {
+			gpio-reserved-ranges = <0 30>;          /* the PiStorm bus, the log, and what shares their registers */
+		};
+	};
+
+	/* The regions of 5.6, where /emu68 has them too: Emu68 writes both forms for a while. */
+	reserved-memory {       /* #address-cells = <1>, #size-cells = <1> */
+		/* The Linux kernel's own pool, and its label below */
+		/delete-node/ linux,cma;
+
+		unicam@38e00000 {
+			compatible = "emu68,unicam-memory";
+			reg = <0x38e00000 0x00200000>;
+			no-map;
+			emu68,cache = "uncached";
+		};
+		cma@39200000 {
+			compatible = "emu68,cma", "shared-dma-pool";
+			reg = <0x39200000 0x00200000>;
+			no-map;
+			emu68,cache = "uncached";
+		};
+		rtg@39600000 {
+			compatible = "emu68,rtg-memory";
+			reg = <0x39600000 0x01000000>;
+			no-map;
+			emu68,cache = "write-through";
+		};
+	};
+
+	__symbols__ {
+		/delete-property/ cma;
 	};
 };

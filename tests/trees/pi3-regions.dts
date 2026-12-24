@@ -10,11 +10,12 @@
 
 / {     /* #address-cells = <1>, #size-cells = <1> */
 	memory@0 {
-		reg = <0x01000000 0x38000000>;                  /* ends at 0x39000000 */
+		reg = <0x01000000 0x37c00000>;                  /* ends at 0x38c00000 */
 	};
 
 	emu68 { /* #address-cells = <1>, #size-cells = <1> */
 		vc4-mem = <0x39600000 0x01000000>;              /* 16 MiB, the default */
+		unicam-mem = <0x38e00000 0x00200000>;           /* 2 MiB, with the unicam overlay only */
 
 		cma@0 {
 			reg = <0x39200000 0x00200000>;          /* 2 MiB */

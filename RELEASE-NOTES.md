@@ -51,6 +51,17 @@ Changes since 2.10.0.
   `gic400.library` takes, or -1 if the controller is no GIC. `DT_GetInterrupt()` is
   the two in one call. Both are meant to go once drivers can hand the resolved
   interrupt to an interrupt library as it is.
+- **`devtree.h`: `DT_GetMemoryRegion()`** finds a block of RAM that Emu68 keeps back:
+  the zone of `cma.resource`, the RTG card's memory or the camera's buffer. It tells
+  where the block is, how large, and whether the 68k sees it uncached or
+  write-through. It looks for a node of `/reserved-memory` that is compatible with
+  the given name, which a later Emu68 will have, and reads `/emu68` if there is none.
+  `DT_GetEmu68Range()` stays as it was.
+- **`devtree.h`: `DT_IsPinFree()` and `DT_IsDmaChannelFree()`** tell whether a driver
+  may take a pin of a GPIO controller or a channel of a DMA controller, or whether
+  Emu68 or the Pi's firmware uses it. No released Emu68 marks its pins and channels
+  yet, so for those the answer is always yes. The channels that the firmware keeps
+  are marked today.
 - **`devtree.h`: `DT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
   whose root addresses are all 68k addresses. No released Emu68 does yet. The other
   calls ask it themselves and work with either kind of tree.

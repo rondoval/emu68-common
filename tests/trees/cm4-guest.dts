@@ -2,7 +2,7 @@
 /*
  * cm4-guest.dts - cm4.dts in the new form of the device tree contract
  * (emu68-driver-stack/docs/devicetree-contract-proposal.md): the overrides of its
- * section 5.5, value for value. What the document does not give is marked DERIVED.
+ * sections 5.5 to 5.7, value for value. What the document does not give is marked DERIVED.
  */
 /include/ "cm4.dts"
 
@@ -13,6 +13,10 @@
 
 	soc {   /* #address-cells = <1>, #size-cells = <1>; ranges are in the new form already */
 		dma-ranges = <0xc1000000  0x0 0x01000000  0x3f000000>;
+
+		gpio@7e200000 {
+			gpio-reserved-ranges = <0 30>;                      /* the PiStorm bus, the log, and what shares their registers */
+		};
 	};
 
 	scb {   /* #address-cells = <2>, #size-cells = <2> */
@@ -40,5 +44,28 @@
 		         <0x7e000000  0x0 0xf2000000  0x0 0x01800000>,
 		         <0x40000000  0x0 0xf5800000  0x0 0x00800000>;
 		dma-ranges = <0x01000000  0x0 0x01000000  0x0 0x78800000>;
+	};
+
+	/* The regions of 5.6, where /emu68 has them too: Emu68 writes both forms for a while. */
+	reserved-memory {       /* #address-cells = <2>, #size-cells = <1> */
+		/* The Linux kernel's own pool, and its label below */
+		/delete-node/ linux,cma;
+
+		cma@31c00000 {
+			compatible = "emu68,cma", "shared-dma-pool";
+			reg = <0x0 0x31c00000  0x00200000>;
+			no-map;
+			emu68,cache = "uncached";
+		};
+		rtg@32000000 {
+			compatible = "emu68,rtg-memory";
+			reg = <0x0 0x32000000  0x02000000>;
+			no-map;
+			emu68,cache = "write-through";
+		};
+	};
+
+	__symbols__ {
+		/delete-property/ cma;
 	};
 };

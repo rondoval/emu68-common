@@ -2,7 +2,7 @@
 /*
  * pi5-guest.dts - pi5.dts in the new form of the device tree contract
  * (emu68-driver-stack/docs/devicetree-contract-proposal.md): the overrides of its
- * section 5.5, value for value.
+ * sections 5.5 to 5.7, value for value.
  *
  * The /emu68/bcm2712-* nodes stay, as section 8.4 keeps them for a while. V3D has no
  * record: no driver of ours reads it.
@@ -25,7 +25,24 @@
 			dma-ranges = <0x03000000 0x0 0x00000000  0x00 0x00000000  0x0 0x80000000>;
 		};
 
+		/* What Emu68 keeps for itself (5.7): the RP1's root port and its interrupt
+		 * controller, MIP0, but of the RP1 only the parts named here. */
 		pcie@1000120000 {
+			status = "reserved";
+
+			rp1 {
+				gpio@d0000 {
+					gpio-reserved-ranges = <0 28>;          /* the PiStorm bus */
+				};
+				dma@188000 {
+					dma-channel-mask = <0x7d>;              /* bits 1 and 7: the RP1's channels 2 and 8 */
+				};
+				pio@178000 {
+					status = "reserved";                    /* runs the bus protocol */
+				};
+			};
+		};
+		msi-controller@1000130000 {
 			status = "reserved";
 		};
 	};
@@ -34,10 +51,37 @@
 		ranges = <0x00000000  0x0 0xf6000000  0x02000000>,  /* the block of /axi's first record: reset controllers, SD */
 		         <0x7c000000  0x0 0xf4000000  0x02000000>,  /* mailbox, system timer and the rest */
 		         <0x7fff9000  0x0 0xf2480000  0x00003000>;  /* the GIC, where the kernel maps it today */
+
+		serial@7d001000 {
+			status = "reserved";                                /* Emu68 writes its log there (5.7) */
+		};
 	};
 
 	/* R1: a node directly under the root has its own reg in 68k addresses */
 	hvs@107c580000 {
 		reg = <0x0 0xf4580000  0x0 0x0001a000>;
+	};
+
+	/* The regions of 5.6, where /emu68 has them too: Emu68 writes both forms for a while. */
+	reserved-memory {       /* #address-cells = <2>, #size-cells = <2> */
+		/* The Linux kernel's own pool, and its label below */
+		/delete-node/ linux,cma;
+
+		cma@3ba00000 {
+			compatible = "emu68,cma", "shared-dma-pool";
+			reg = <0x0 0x3ba00000  0x0 0x00400000>;
+			no-map;
+			emu68,cache = "uncached";
+		};
+		rtg@3c000000 {
+			compatible = "emu68,rtg-memory";
+			reg = <0x0 0x3c000000  0x0 0x02000000>;
+			no-map;
+			emu68,cache = "write-through";
+		};
+	};
+
+	__symbols__ {
+		/delete-property/ cma;
 	};
 };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * shapes.dts - no board: the shapes of a tree that the boards' trees do not have
- * or do not show, for the walks and the lookup of devtree.h. In the new form.
+ * or do not show, for the walks and the lookups of devtree.h. In the new form.
  */
 /dts-v1/;
 
@@ -10,7 +10,92 @@
 	#size-cells = <2>;
 
 	emu68 {
+		#address-cells = <1>;
+		#size-cells = <1>;
 		guest-ranges = <1>;
+
+		vc4-mem = <0x30000000 0x01000000>;      /* /reserved-memory says something else */
+		unicam-mem = <0x00000000 0x00200000>;   /* Emu68 found no place for it */
+
+		cma@0 {
+			reg = <0x31000000 0x00000000>;  /* nor a size for this one */
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		rtg@20000000 {
+			compatible = "emu68,rtg-memory";
+			reg = <0x0 0x20000000  0x0 0x00800000>;
+			emu68,cache = "write-through";
+		};
+		/* The resource lists the last child first, so a lookup meets this one before the other. */
+		rtg@21000000 {
+			compatible = "emu68,rtg-memory";
+			status = "disabled";
+			reg = <0x0 0x21000000  0x0 0x00800000>;
+		};
+		silent@22000000 {
+			compatible = "test,silent";                     /* about the cache */
+			reg = <0x0 0x22000000  0x0 0x1000>;
+		};
+		other@22001000 {
+			compatible = "test,other";
+			reg = <0x0 0x22001000  0x0 0x1000>;
+			emu68,cache = "write-through-not";
+		};
+		last@fffff000 {
+			compatible = "test,last";                       /* up to the end of the 32-bit space */
+			reg = <0x0 0xfffff000  0x0 0x1000>;
+		};
+		over@fffff000 {
+			compatible = "test,over";                       /* past it */
+			reg = <0x0 0xfffff000  0x0 0x1001>;
+		};
+		high@100000000 {
+			compatible = "test,high";
+			reg = <0x1 0x00000000  0x0 0x1000>;
+		};
+		empty@23000000 {
+			compatible = "test,empty";
+			reg = <0x0 0x23000000  0x0 0x0>;
+		};
+		dynamic {
+			compatible = "test,dynamic";                    /* a size, and no place yet */
+			size = <0x0 0x1000>;
+		};
+	};
+
+	/* What somebody else keeps of a controller. */
+	markings {
+		/* Pins: <first count> each. */
+		pins-two {
+			gpio-reserved-ranges = <0 4>, <12 2>;
+		};
+		pins-end {
+			gpio-reserved-ranges = <0xfffffff0 0x20>;       /* first + count wraps to 16 */
+		};
+		pins-odd {
+			gpio-reserved-ranges = <5 1>, <9>;              /* the last one has no count */
+		};
+		pins-none {
+			gpio-reserved-ranges;
+		};
+
+		/* Channels: one bit each, set for a free one. */
+		channels-two {
+			dma-channel-mask = <0x00000001 0x80000000>;     /* 0 and 63 */
+		};
+		channels-both {
+			dma-channel-mask = <0x1>;
+			brcm,dma-channel-mask = <0x2>;
+		};
+		channels-none {
+			dma-channel-mask;
+		};
 	};
 
 	/* Records that cover each other in part: a window is what all levels share. */
@@ -85,6 +170,7 @@
 		dma-ranges = <0x00000000  0x0 0x80000000  0x80000000>;
 
 		device@fffc {
+			compatible = "test,elsewhere";
 			reg = <0x0000fffc 0x4>, <0x00010000 0x4>;
 		};
 	};

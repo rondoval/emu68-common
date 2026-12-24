@@ -139,9 +139,58 @@ BOOL DT_GetDmaWindow64(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct 
  */
 BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma, u32 *cpu_start, u32 *cpu_end);
 
+/* How Emu68 maps a memory region for the 68k. */
+enum dt_cache
+{
+	DT_CACHE_UNKNOWN,		/* the tree does not say: treat it like other RAM, as cached */
+	DT_CACHE_WRITE_THROUGH, /* what the 68k writes is in the RAM at once */
+	DT_CACHE_UNCACHED,		/* and what it reads comes from there */
+};
+
+/* A block of RAM that Emu68 keeps back for one use.  Neither /memory nor Exec has it. */
+struct dt_memory_region
+{
+	u32 base; /* its 68k address */
+	u32 size; /* in bytes */
+	enum dt_cache cache;
+};
+
+/*
+ * The region that is compatible with @name:
+ *
+ *     "emu68,cma"            the zone of cma.resource, whose blocks devices share
+ *     "emu68,rtg-memory"     the graphics card's memory
+ *     "emu68,unicam-memory"  the camera's buffer, with the unicam overlay
+ *
+ * FALSE, @region untouched, if Emu68 has none: a PC, for one, has no graphics card
+ * of this kind.
+ *
+ * A region is a node of /reserved-memory.  An older Emu68 has these three in /emu68
+ * instead, which is read if there is no such node.  How they are mapped is then
+ * known from the builds, not from the tree.
+ */
+BOOL DT_GetMemoryRegion(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory_region *region);
+
+/*
+ * Whether a driver may take the pin @pin of a GPIO controller, or the channel
+ * @channel of a DMA controller.  Ask before the first access: Emu68 runs the
+ * PiStorm's bus over some of them, and the Pi's firmware uses channels as well.
+ *
+ * TRUE if nothing marks it as taken.  An older Emu68 marks nothing of its own, so
+ * there the driver has to know.  TRUE does not mean that the controller has such a
+ * pin or channel, nor that the controller itself is free: ask DT_IsAvailable().
+ * FALSE for a NULL @controller.
+ *
+ * Both count from 0.  For a channel that is the bit in the controller's mask, which
+ * can differ from the manual's number: the RP1's manual starts at 1.
+ */
+BOOL DT_IsPinFree(APTR DeviceTreeBase, APTR controller, u32 pin);
+BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel);
+
 /*
  * One of Emu68's memory carve-outs: /emu68/@name, two cells <base size> (e.g.
- * "unicam-mem", "vc4-mem").  FALSE if Emu68 does not set it.
+ * "unicam-mem", "vc4-mem").  FALSE if Emu68 does not set it.  New code uses
+ * DT_GetMemoryRegion().
  */
 BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *size);
 

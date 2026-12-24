@@ -6,7 +6,7 @@ reaches by DMA.
 What a test expects is what the device tree contract says
 (emu68-driver-stack/docs/devicetree-contract-proposal.md), not what the helpers answer today. A tree comes in
 two forms: today's, as an Emu68 in use hands it over (section 8.1 says what a helper makes of it), and the new
-form (section 5.5, <board>-guest)."""
+form (sections 5.5 to 5.7, <board>-guest)."""
 from __future__ import annotations
 
 import re
@@ -69,6 +69,7 @@ CM4_RAM = (Window(0x01000000, 0x79800000, 0x01000000),)
 PI5_RAM = (Window(0x01000000, 0x79000000, 0x01000000),)
 PI5_RP1 = (Window(0x01000000, 0x79000000, 0x10_01000000),)
 PI3_SOC = (Window(0x01000000, 0x3B400000, 0xC1000000),)
+PI3_GUEST_SOC = (Window(0x01000000, 0x3A600000, 0xC1000000),)     # to the end of the last region, above /memory
 UNREACHED = (None,)
 
 
@@ -146,17 +147,21 @@ DEVICES: dict[str, tuple[Device, ...]] = {
     ),
 }
 # A Pi 3 has no GIC, so no GIC number to answer. Its /soc is the same in both forms but for dma-ranges.
-DEVICES["pi3"] = DEVICES["pi3-guest"] = (
-    Device("vchiq", "symbol=vchiq", "brcm,bcm2835-vchiq", (0xF200B840,), (None,), PI3_SOC,
-           lines(PI3_ARMCTRL, (0, 2))),
-    Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (None,), PI3_SOC,
-           lines(PI3_ARMCTRL, (0, 1))),
+PI3_BOTH = (
     Device("gpio", "alias=gpio", "brcm,bcm2835-gpio", (0xF2200000,), (None,),
            lines=lines(PI3_ARMCTRL, (2, 17), (2, 18))),
     Device("uart", "alias=uart0", "arm,pl011", (0xF2201000,), (None,), lines=lines(PI3_ARMCTRL, (2, 25))),
     Device("timer", "open=/soc/timer@7e003000", "brcm,bcm2835-system-timer", (0xF2003000,), (None,),
            lines=lines(PI3_ARMCTRL, (1, 0), (1, 1), (1, 2), (1, 3))),
 )
+for pi3, reach in (("pi3", PI3_SOC), ("pi3-guest", PI3_GUEST_SOC)):
+    DEVICES[pi3] = (
+        *PI3_BOTH,
+        Device("vchiq", "symbol=vchiq", "brcm,bcm2835-vchiq", (0xF200B840,), (None,), reach,
+               lines(PI3_ARMCTRL, (0, 2))),
+        Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (None,), reach,
+               lines(PI3_ARMCTRL, (0, 1))),
+    )
 
 FACTS = ("compatible", "reg", "irq", "lines", "dma")
 
@@ -294,10 +299,11 @@ def test_a_window_larger_than_its_record_has_no_address(ask):
     assert [number(step["address"]) for step in (whole, over, none, no_bus)] == [0xFDFFF000, None, None, None]
 
 
-def test_emu68s_regions_above_memory_are_within_reach(ask):
+@pytest.mark.parametrize("tree", ["pi3-regions", "pi3-guest"])
+def test_emu68s_regions_above_memory_are_within_reach(ask, tree):
     """A board with 1 GiB: vchiq's pool in the cma zone and the RTG memory lie above the end of /memory, and the
     VideoCore reaches them. Chip RAM and what lies above the regions stay out."""
-    _, pool, rtg, chip, above = ask("pi3-regions", "symbol=vchiq", "dma=0x39200000,0x54000", "dma=0x39600000,0x1000000",
+    _, pool, rtg, chip, above = ask(tree, "symbol=vchiq", "dma=0x39200000,0x54000", "dma=0x39600000,0x1000000",
                                     "dma=0x00200000,0x1000", "dma=0x3a600000,0x1000")
     assert window(pool) == Window(0x01000000, 0x3A600000, 0xF9200000)
     assert window(rtg) == Window(0x01000000, 0x3A600000, 0xF9600000)
@@ -496,6 +502,120 @@ def test_any_whole_entry_of_compatible_matches_and_no_part_of_one(ask):
 def test_the_rtg_memory_is_found_where_emu68_sets_it(ask, tree, base, size):
     (step,) = ask(tree, "region=vc4-mem")
     assert (step["base"], step["size"]) == (base, size)
+
+
+# The RAM Emu68 keeps back (5.6): base, size and how it is mapped. Today's form does not say the last; for the
+# camera buffer Emu68 builds differ, and the answer is the mapping that asks more of a driver.
+CMA, RTG, UNICAM = "emu68,cma", "emu68,rtg-memory", "emu68,unicam-memory"
+CM4_REGIONS = {CMA: (0x31C00000, 0x00200000, "uncached"), RTG: (0x32000000, 0x02000000, "write-through"), UNICAM: None}
+PI5_REGIONS = {CMA: (0x3BA00000, 0x00400000, "uncached"), RTG: (0x3C000000, 0x02000000, "write-through"), UNICAM: None}
+PI3_REGIONS = {CMA: (0x39200000, 0x00200000, "uncached"), RTG: (0x39600000, 0x01000000, "write-through")}
+
+
+def region(step: dict[str, str]) -> tuple[int, int, str] | None:
+    """What a memory-region= step printed."""
+    if step["base"] == "none":
+        return None
+    return number(step["base"]), number(step["size"]), step["cache"]
+
+
+@pytest.mark.parametrize("tree, regions", [
+    ("cm4", CM4_REGIONS), ("cm4-guest", CM4_REGIONS),
+    ("pi5", PI5_REGIONS), ("pi5-guest", PI5_REGIONS),
+    ("pi3", {CMA: None, RTG: None, UNICAM: None}),
+    ("pi3-regions", {**PI3_REGIONS, UNICAM: (0x38E00000, 0x00200000, "write-through")}),
+    ("pi3-guest", {**PI3_REGIONS, UNICAM: (0x38E00000, 0x00200000, "uncached")}),
+])
+def test_emu68s_memory_regions_are_found_in_either_form(ask, tree, regions):
+    steps = ask(tree, *(f"memory-region={name}" for name in regions))
+    assert dict(zip(regions, map(region, steps))) == regions
+
+
+def test_a_region_in_reserved_memory_counts_before_the_one_in_emu68(ask):
+    """They differ here. The node that is found first is disabled, and passed over."""
+    (step,) = ask("shapes", f"memory-region={RTG}")
+    assert region(step) == (0x20000000, 0x00800000, "write-through")
+
+
+@pytest.mark.parametrize("name", [UNICAM, CMA])
+def test_a_region_that_emu68_did_not_place_or_size_is_none(ask, name):
+    assert region(ask("shapes", f"memory-region={name}")[0]) is None
+
+
+@pytest.mark.parametrize("name, answer", [
+    ("test,silent", (0x22000000, 0x1000, "unknown")),
+    ("test,other", (0x22001000, 0x1000, "unknown")),        # a cache mode nobody defined
+    ("test,last", (0xFFFFF000, 0x1000, "unknown")),
+    ("test,over", None),            # ends one byte past the 32-bit space
+    ("test,high", None),            # above 4 GiB
+    ("test,empty", None),
+    ("test,dynamic", None),         # no reg
+    ("test,elsewhere", None),       # a node with an address, but not in /reserved-memory
+    ("test,sil", None),
+])
+def test_a_region_is_a_block_the_68k_can_address(ask, name, answer):
+    assert region(ask("shapes", f"memory-region={name}")[0]) == answer
+
+
+def test_the_pool_of_the_linux_kernel_is_no_region(ask):
+    """Today's form still has it, with a size alone; on the new form the name leads to Emu68's zone."""
+    assert region(ask("cm4", "memory-region=shared-dma-pool")[0]) is None
+    assert region(ask("cm4-guest", "memory-region=shared-dma-pool")[0]) == CM4_REGIONS[CMA]
+
+
+# What Emu68 and the firmware keep of a controller (5.7).
+
+def _free(ask, tree: str, find: str, question: str, *numbers: int) -> list[int]:
+    """Those of the pins or channels a driver may take."""
+    steps = ask(tree, find, *(f"{question}={number}" for number in numbers))[1:]
+    return [number for number, step in zip(numbers, steps) if step["free"] == "yes"]
+
+
+@pytest.mark.parametrize("tree, find, pins, free", [
+    ("cm4-guest", "alias=gpio", (0, 5, 27, 28, 29, 30, 46, 57), [30, 46, 57]),      # genet's start at 46
+    ("pi3-guest", "alias=gpio", (0, 5, 27, 28, 29, 30, 53), [30, 53]),
+    ("pi5-guest", "symbol=rp1_gpio", (0, 14, 27, 28, 32, 53), [28, 32, 53]),        # 28: the slot's power
+    # An Emu68 that does not say what it holds
+    ("cm4", "alias=gpio", (0, 29, 30), [0, 29, 30]),
+    ("pi3", "alias=gpio", (0, 29, 30), [0, 29, 30]),
+    ("pi5", "symbol=rp1_gpio", (0, 27, 28), [0, 27, 28]),
+    ("shapes", "open=/markings/pins-two", (0, 3, 4, 11, 12, 13, 14), [4, 11, 14]),
+    ("shapes", "open=/markings/pins-end", (0, 15, 0xFFFFFFEF, 0xFFFFFFF0, 0xFFFFFFFF), [0, 15, 0xFFFFFFEF]),
+    ("shapes", "open=/markings/pins-odd", (4, 5, 6, 9), [4, 6, 9]),
+    ("shapes", "open=/markings/pins-none", (0,), [0]),
+])
+def test_a_pin_is_free_unless_the_controller_lists_it(ask, tree, find, pins, free):
+    assert _free(ask, tree, find, "pin-free", *pins) == free
+
+
+CM4_FIRMWARE = [0, 2, 4, 5, 6, 7, 8, 9, 10]     # brcm,dma-channel-mask = <0x7f5>: 1 and 3 are the firmware's
+
+
+@pytest.mark.parametrize("tree, find, channels, free", [
+    ("pi5-guest", "symbol=rp1_dma", range(8), [0, 2, 3, 4, 5, 6]),      # the RP1's channels 2 and 8
+    ("pi5", "symbol=rp1_dma", range(8), list(range(8))),                # no marking
+    ("cm4", "phandle=0x0c", range(12), CM4_FIRMWARE),
+    ("cm4-guest", "phandle=0x0c", range(12), CM4_FIRMWARE),
+    ("cm4-guest", "symbol=dma40", range(11, 15), [12, 13]),             # it counts as the SoC does
+    ("shapes", "open=/markings/channels-two", (0, 1, 31, 32, 62, 63, 64), [0, 63]),
+    ("shapes", "open=/markings/channels-both", (0, 1), [0]),
+    ("shapes", "open=/markings/channels-none", (0, 32), []),
+])
+def test_a_channel_is_free_if_the_mask_has_it_or_there_is_none(ask, tree, find, channels, free):
+    assert _free(ask, tree, find, "channel-free", *channels) == free
+
+
+def test_a_controller_that_is_not_there_has_nothing_free(ask):
+    _, pin, channel = ask("cm4", "open=/nothing", "pin-free=30", "channel-free=0")
+    assert (pin["free"], channel["free"]) == ("no", "no")
+
+
+@pytest.mark.parametrize("find", ["symbol=pio", "symbol=mip0", "symbol=pcie2", "symbol=uart10"])
+def test_what_emu68_keeps_whole_on_a_pi5_is_not_available(ask, find):
+    """The block that runs the PiStorm bus, the RP1's interrupt controller and root port, and the log's UART."""
+    today, new = (ask(tree, find, "available") for tree in ("pi5", "pi5-guest"))
+    assert today[0]["node"] == new[0]["node"] != "(null)"
+    assert (today[1]["available"], new[1]["available"]) == ("yes", "no")
 
 
 def test_only_the_new_form_carries_the_flag(ask):

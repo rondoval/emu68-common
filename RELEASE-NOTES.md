@@ -8,8 +8,16 @@ Changes since 2.10.0.
 
 - **The major version is 3.** A component asks for it with
   `find_package(Emu68Common 3.0 ...)`; a request for 2.x is refused.
-- **`DT_GetDmaAddress()` is removed.** `DT_GetDmaWindow64()` answers the same
+- **`DT_GetDmaAddress()` is removed.** `DT_GetDmaWindow()` answers the same
   question and more. No driver used the old call.
+- **`DT_GetDmaWindow()` takes other arguments and answers differently** (`devtree.h`).
+  It fills a `struct dt_dma_window` with the 68k memory a device reaches by DMA and
+  what to add to a 68k address to get the device's. It goes through the `dma-ranges`
+  of every bus on the way, where it stopped after one, and gives a 64-bit offset, so
+  it also answers for a device behind a PCI bridge or in the Pi 5's RP1. The window
+  ends where the RAM does, Emu68's own regions (RTG memory, the camera buffer, the
+  zone of `cma.resource`) included; it used to be the bus's record as it stands. A
+  driver whose device takes 32-bit addresses tests the sum itself.
 - **`DT_GetBaseAddressVirtual()` answers `NULL` where it used to answer an address
   the 68k cannot use** (`devtree.h`). It now goes through every bus up to the root,
   where it stopped after one. On a Pi 5 it gave a PCI address for a device in the
@@ -57,12 +65,6 @@ Changes since 2.10.0.
   may not take them. An argument turns that test off, for a device that works
   although the Pi's firmware marks it `disabled` because Linux does not use it.
   **`DT_IsAvailable()`** is the test alone, for a node found by its alias.
-- **`devtree.h`: `DT_GetDmaWindow64()`** tells which 68k memory a device reaches by
-  DMA and what to add to a 68k address to get the device's. It goes through the
-  `dma-ranges` of every bus on the way and gives a 64-bit offset, so it also
-  answers for a device behind a PCI bridge or in the Pi 5's RP1. The window ends
-  where the RAM does, Emu68's own regions (RTG memory, the camera buffer, the zone
-  of `cma.resource`) included.
 - **`devtree.h`: `DT_GetBusAddressVirtual()`** gives the 68k address of a block on a
   bus, for example of the window a PCI host bridge opens.
 - **`devtree.h`: `DT_ResolveInterrupt()`** finds the interrupt controller that a
@@ -89,14 +91,15 @@ Changes since 2.10.0.
 - **`devtree.h`: `DT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
   whose root addresses are all 68k addresses. No released Emu68 does yet. The other
   calls ask it themselves and work with either kind of tree.
+- **`emu68_features.h`: `emu68_probe_version()`** tells whether this Emu68 is 1.1.0-beta.1
+  or newer, the oldest the driver stack supports. **`emu68check VERSION`** gives the
+  installer the answer, and **`emu68check GIC400`** tells it whether the
+  `gic400.library` in memory is Emu68's own.
 - **`types.h`: `bus_addr_t`,** 64 bits wide, names an address as a device on the bus
   uses it. On a Pi 5 that is not the 68k's address of the same memory.
 - **The test harness compiles device trees** (`emu68test`, the fixture `tree_blobs`). The
   trees of the CM4, the PI5 and a Pi 3, in today's form and the new one, are installed
   with it, so a driver's own tests can use them.
-
-`DT_GetDmaWindow()` stays as it was, for `vchiq.device`. New code uses
-`DT_GetDmaWindow64()`, which takes the shorter name when the old call goes.
 
 ## Fixes
 

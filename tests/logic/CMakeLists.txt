@@ -13,3 +13,9 @@ emu68_logic_program(LogicDevtree
             -UDEBUG_SINK -UPROFILE -UDEBUG -UTRACE)
 set_source_files_properties(${PROJECT_SOURCE_DIR}/src/timing.c PROPERTIES
     COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/counter.h")
+
+# LogicFeatures: the probes of emu68_features.h over a blob.
+emu68_logic_program(LogicFeatures
+    SOURCES features.c
+    OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes
+            -UDEBUG_SINK -UPROFILE -UDEBUG -UTRACE)

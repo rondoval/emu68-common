@@ -127,17 +127,7 @@ struct dt_dma_window
  * window is cut to the RAM: /memory below 2 GiB, and Emu68's own regions (RTG
  * memory, the camera buffer, the zone of cma.resource).
  */
-BOOL DT_GetDmaWindow64(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window);
-
-/*
- * The one-level version, for vchiq.device alone until it moves to the call above,
- * which then takes this name.  Do not use it in new code.
- *
- * Only the "dma-ranges" of the node's parent count, the bus address *dma has to
- * fit 32 bits, and the window [*cpu_start, *cpu_end) is not cut to the RAM.  The
- * outputs are untouched when FALSE is returned.
- */
-BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma, u32 *cpu_start, u32 *cpu_end);
+BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window);
 
 /* How Emu68 maps a memory region for the 68k. */
 enum dt_cache

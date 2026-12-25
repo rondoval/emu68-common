@@ -80,10 +80,13 @@ def lines(controller: str, *specifiers: tuple[int, ...]) -> tuple[Line, ...]:
 CM4_GIC = "interrupt-controller@40041000"       # <type number flags>
 PI3_ARMCTRL = "interrupt-controller@7e00b200"   # <bank line>
 
+CM4_VCHIQ = "find=brcm,bcm2711-vchiq"           # as vchiq.device looks it up
+PI3_VCHIQ = "find=brcm,bcm2836-vchiq"
+
 # The same on both forms of the CM4's tree: Emu68 rewrote /soc already.
 CM4_BOTH = (
     Device("gic", "phandle=1", "arm,gic-400", (0xF5841000, 0xF5842000), (25,)),
-    Device("vchiq", "symbol=vchiq", "brcm,bcm2711-vchiq", (0xF200B840,), (66,), CM4_SOC,
+    Device("vchiq", CM4_VCHIQ, "brcm,bcm2711-vchiq", (0xF200B840,), (66,), CM4_SOC,
            lines(CM4_GIC, (0, 34, 4))),
     Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (65,), CM4_SOC),
     Device("gpio", "alias=gpio", "brcm,bcm2711-gpio", (0xF2200000,), (145, 146)),
@@ -156,7 +159,7 @@ PI3_BOTH = (
 for pi3, reach in (("pi3", PI3_SOC), ("pi3-guest", PI3_GUEST_SOC)):
     DEVICES[pi3] = (
         *PI3_BOTH,
-        Device("vchiq", "symbol=vchiq", "brcm,bcm2835-vchiq", (0xF200B840,), (None,), reach,
+        Device("vchiq", PI3_VCHIQ, "brcm,bcm2835-vchiq", (0xF200B840,), (None,), reach,
                lines(PI3_ARMCTRL, (0, 2))),
         Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (None,), reach,
                lines(PI3_ARMCTRL, (0, 1))),
@@ -204,7 +207,7 @@ def number(text: str) -> int | None:
 
 
 def window(step: dict[str, str]) -> Window | None:
-    """What a dma= or dma32= step printed."""
+    """What a dma= step printed."""
     if step["bus"] == "none":
         return None
     return Window(number(step["start"]), number(step["end"]), number(step["bus"]))
@@ -295,25 +298,11 @@ def test_a_window_larger_than_its_record_has_no_address(ask):
 def test_emu68s_regions_above_memory_are_within_reach(ask, tree):
     """A board with 1 GiB: vchiq's pool in the cma zone and the RTG memory lie above the end of /memory, and the
     VideoCore reaches them. Chip RAM and what lies above the regions stay out."""
-    _, pool, rtg, chip, above = ask(tree, "symbol=vchiq", "dma=0x39200000,0x54000", "dma=0x39600000,0x1000000",
+    _, pool, rtg, chip, above = ask(tree, PI3_VCHIQ, "dma=0x39200000,0x54000", "dma=0x39600000,0x1000000",
                                     "dma=0x00200000,0x1000", "dma=0x3a600000,0x1000")
     assert window(pool) == Window(0x01000000, 0x3A600000, 0xF9200000)
     assert window(rtg) == Window(0x01000000, 0x3A600000, 0xF9600000)
     assert (window(chip), window(above)) == (None, None)
-
-
-@pytest.mark.parametrize("tree, end", [("cm4", 0x40000000), ("cm4-guest", 0x40000000), ("pi3", 0x3F000000)])
-def test_the_one_level_call_answers_vchiq_as_before(ask, tree, end):
-    """DT_GetDmaWindow() until step 2d: the record as it stands, not cut to the RAM."""
-    start = 0x01000000 if tree.endswith("-guest") else 0
-    _, step, over = ask(tree, "symbol=vchiq", f"dma32={PROBE}", "dma32=0x3ffff000,0x1001")
-    assert window(step) == Window(start, end, 0xC1000000)
-    assert window(over) is None
-
-
-def test_the_one_level_call_has_no_answer_past_32_bits(ask):
-    _, step = ask("cm4", "open=/scb/pcie@7d500000/pci@0,0", f"dma32={PROBE}")
-    assert window(step) is None
 
 
 def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -> set[str]:
@@ -461,7 +450,7 @@ def test_only_a_pci_host_bridge_has_pins(ask, node):
 
 def test_memory_outside_every_record_is_out_of_reach(ask):
     """Chip RAM on the new form, which needs a bounce (R5); memory above 1 GiB behind /soc; a span over the end."""
-    _, chip, _, above, over = ask("cm4-guest", "alias=ethernet0", "dma=0x1000,0x100", "symbol=vchiq",
+    _, chip, _, above, over = ask("cm4-guest", "alias=ethernet0", "dma=0x1000,0x100", CM4_VCHIQ,
                                   "dma=0x40000000,0x100", "dma=0x3ffff000,0x1001")
     assert [window(step) for step in (chip, above, over)] == [None, None, None]
 
@@ -482,12 +471,12 @@ def test_a_driver_opens_the_served_tree_as_the_resource(ask):
 
 
 def test_questions_about_no_node_answer_nothing(ask):
-    _, compatible, cell, reg, irq, interrupt, dma, dma32 = ask(
+    _, compatible, cell, reg, irq, interrupt, dma = ask(
         "cm4", "open=/nothing", "compatible=simple-bus", "cell=phandle", "reg=0", "irq=0", "interrupt=0",
-        f"dma={PROBE}", f"dma32={PROBE}")
+        f"dma={PROBE}")
     assert (compatible["compatible"], cell["cell"]) == ("no", "0xffffffff")
     assert (reg["reg"], irq["irq"], line(interrupt)) == ("none", "none", None)
-    assert (window(dma), window(dma32)) == (None, None)
+    assert window(dma) is None
 
 
 def test_any_whole_entry_of_compatible_matches_and_no_part_of_one(ask):

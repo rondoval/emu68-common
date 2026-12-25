@@ -534,7 +534,7 @@ static BOOL dt_to_bus(APTR DeviceTreeBase, APTR bus, struct dt_span *span)
 }
 
 /**
- * DT_GetDmaWindow64() - Find the 68k memory a device reaches by DMA, and at which offset.
+ * DT_GetDmaWindow() - Find the 68k memory a device reaches by DMA, and at which offset.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @key: the device's node.
  * @addr: the 68k address of a buffer the window has to contain.
@@ -543,7 +543,7 @@ static BOOL dt_to_bus(APTR DeviceTreeBase, APTR bus, struct dt_span *span)
  *
  * Return: TRUE if the device reaches the whole buffer.
  */
-BOOL DT_GetDmaWindow64(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window)
+BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window)
 {
 	/* Buses that say nothing about DMA are passed over up to the first that does (a
 	 * PCI bridge below the host bridge).  From there on each has to have a record. */
@@ -566,32 +566,6 @@ BOOL DT_GetDmaWindow64(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct 
 	window->start = addr - (u32)span.below;
 	window->end = addr + (u32)span.above;
 	window->offset = span.addr - addr;
-	return TRUE;
-}
-
-/**
- * DT_GetDmaWindow() - Find a DMA window through the node's parent bus alone; for vchiq.device only.
- * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @key: the device's node.
- * @phys: the 68k address of a buffer the window has to contain.
- * @len: the buffer's size in bytes, not 0.
- * @dma: gets the address the device uses for @phys.
- * @cpu_start: gets the window's first 68k address.
- * @cpu_end: gets the window's end, exclusive; 0xFFFFFFFF when it reaches 4 GiB.
- *
- * Return: TRUE if the device reaches the whole buffer with 32-bit addresses; on FALSE the outputs are
- * unchanged.
- */
-BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 phys, u32 len, u32 *dma, u32 *cpu_start, u32 *cpu_end)
-{
-	struct dt_span span = dt_memory_span(phys, len);
-
-	if (len == 0 || !dt_cross(DeviceTreeBase, DT_GetParent(key), (CONST_STRPTR) "dma-ranges", FALSE, &span) ||
-		!dt_fits_32(&span))
-		return FALSE;
-	*dma = (u32)span.addr;
-	*cpu_start = phys - (u32)span.below;
-	*cpu_end = phys + (u32)span.above;
 	return TRUE;
 }
 

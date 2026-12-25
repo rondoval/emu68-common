@@ -32,8 +32,7 @@
  *     interrupt=<index>       DT_ResolveInterrupt(), and DT_GetGicNumber() of its answer
  *     pin=<devfn>,<pin>       DT_ResolvePciInterrupt() of the node, a host bridge, and the same
  *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
- *     dma=<address>,<length>  DT_GetDmaWindow64() of 68k memory
- *     dma32=<address>,<length>  DT_GetDmaWindow(), the one-level version
+ *     dma=<address>,<length>  DT_GetDmaWindow() of 68k memory
  *     pin-free=<number>       DT_IsPinFree() of the node, a GPIO controller
  *     channel-free=<number>   DT_IsDmaChannelFree() of the node, a DMA controller
  *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
@@ -745,35 +744,10 @@ static BOOL step_dma(void *context, const char *prefix, const char *operands)
 
     if (!logic_numbers(operands, span, LOGIC_COUNT_OF(span)))
         return FALSE;
-    BOOL reached = DT_GetDmaWindow64(tree->DeviceTreeBase, tree->key, span[0], span[1], &window);
+    BOOL reached = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, span[0], span[1], &window);
     print_wide(prefix, ".bus", reached, span[0] + window.offset);
     print_answer(prefix, ".start", reached, window.start);
     print_answer(prefix, ".end", reached, window.end);
-    return TRUE;
-}
-
-/**
- * step_dma32() - Ask the one-level version of step_dma()'s question.
- * @context: the program's state.
- * @prefix: the step's prefix.
- * @operands: the memory's address and length.
- *
- * Return: FALSE for operands that are not two numbers.
- */
-static BOOL step_dma32(void *context, const char *prefix, const char *operands)
-{
-    struct Tree *tree = context;
-    ULONG span[2];
-    u32 bus = 0;
-    u32 start = 0;
-    u32 end = 0;
-
-    if (!logic_numbers(operands, span, LOGIC_COUNT_OF(span)))
-        return FALSE;
-    BOOL reached = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, span[0], span[1], &bus, &start, &end);
-    print_answer(prefix, ".bus", reached, bus);
-    print_answer(prefix, ".start", reached, start);
-    print_answer(prefix, ".end", reached, end);
     return TRUE;
 }
 
@@ -897,7 +871,6 @@ static const struct LogicStep steps[] = {
     {"pin", step_pin},
     {"bus", step_bus},
     {"dma", step_dma},
-    {"dma32", step_dma32},
     {"pin-free", step_pin_free},
     {"channel-free", step_channel_free},
     {"memory-region", step_memory_region},

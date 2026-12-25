@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * cm4-guest.dts - cm4.dts in the new form of the device tree contract
- * (emu68-driver-stack/docs/devicetree-contract-proposal.md): the overrides of its
+ * (emu68-driver-stack/docs/devicetree-contract.md): the overrides of its
  * sections 5.5 to 5.7, value for value. What the document does not give is marked DERIVED.
  */
 /include/ "cm4.dts"

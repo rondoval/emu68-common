@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * pi5-guest.dts - pi5.dts in the new form of the device tree contract
- * (emu68-driver-stack/docs/devicetree-contract-proposal.md): the overrides of its
+ * (emu68-driver-stack/docs/devicetree-contract.md): the overrides of its
  * sections 5.5 to 5.7, value for value.
  *
  * The /emu68/bcm2712-* nodes stay, as section 8.4 keeps them for a while. V3D has no
@@ -32,10 +32,13 @@
 
 			rp1 {
 				gpio@d0000 {
-					gpio-reserved-ranges = <0 28>;          /* the PiStorm bus */
+					gpio-reserved-ranges = <0 28>, <29 1>, <45 1>;  /* the PiStorm bus; the fan */
 				};
 				dma@188000 {
-					dma-channel-mask = <0x7d>;              /* bits 1 and 7: the RP1's channels 2 and 8 */
+					dma-channel-mask = <0xfd>;              /* bit 1: the RP1's channel 2 */
+				};
+				pwm@9c000 {
+					status = "reserved";                    /* the fan */
 				};
 				pio@178000 {
 					status = "reserved";                    /* runs the bus protocol */

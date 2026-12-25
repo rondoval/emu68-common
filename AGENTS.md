@@ -73,6 +73,8 @@ The headers are in `include/`; each says in its comments what it holds. What the
 - New settings readers use `prefs.h`, not their own loop.
 - `scripts/perf-report.py` parses `perf.h`'s timing lines only and ignores the `hist` lines.
 - `timing.h`: the clock is an argument. Look it up once (`DT_GetClock()`), keep the `struct clock` itself in the base, unit or controller, and refuse to start without one.
+  - Of the system timer only the free-running counter is ours: the VideoCore uses its compare channels 0 and 2.
+  - A platform with neither clock would get Emu68's own counter (`CNTFRQ`, `CNTVALLO`, `CNTVALHI`) behind the same `get_time()`. It exists on every Emu68, but `MOVEC` is privileged, so a task would pay a `Supervisor()` for each read. `ReadEClock()` is no choice: on a PiStorm it reads the CIA over the Amiga's bus.
 - `perf.h`: call `PERF_T0`/`PERF_ADD` at the measured sites themselves. A component adds no
   wrapper macros of its own around them, lwip included (no `NSPROF_*` layer). Profile a
   semaphore with an embedded `struct lock_prof`.

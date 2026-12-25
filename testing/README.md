@@ -148,8 +148,23 @@ stack built once (`scripts/docker-build.sh`), for the programs it runs, and `dtc
 Ubuntu: `device-tree-compiler`).
 
 LogicDevtree runs the device tree helpers (`include/devtree.h`) over the trees in `tests/trees/`. Its
-tests state the device tree contract. The plan and what each of its steps changes there: section 9.8 of `docs/devicetree-contract-proposal.md` in the stack. A dump of a real machine's tree goes
-through `tests/trees/scrub.py` before it is added.
+tests state the device tree contract (`docs/devicetree-contract.md` in the stack), never what a
+helper happens to answer; a gap is a failing test. The devices, and what the contract says of each
+on each tree, are in `DEVICES` of `tests/logic/test_devtree.py`.
+
+| Tree | What it is |
+|---|---|
+| `cm4`, `pi5` | dumps of the two machines, in the form today's Emu68 gives them |
+| `pi3` | derived, no dump: the kernel's tree (`pi3-kernel`) with the edits Emu68 makes and an assumed `/memory` |
+| `cm4-guest`, `pi5-guest`, `pi3-guest` | the new form: the board's file with what the contract's sections 5.5 to 5.7 change, value for value. What the contract does not give is marked DERIVED |
+| `pi3-regions` | `pi3` with Emu68's RAM regions above the end of `/memory`, as on a board with 1 GiB or less |
+| `shapes` | made up: what the boards' trees lack, such as a missing `dma-ranges` on the way up, `interrupts-extended`, one `interrupt-map` behind another, a region above 4 GiB, broken markings |
+| `timer-lost`, `timer-slow` | made up: a system timer without a 68k address and a debug port that has moved; a timer that does not run at 1 MHz |
+| `hpet`, `hpet-both`, `hpet-off`, `hpet-today` | made up, a PC's: an HPET alone; with a system timer beside it; disabled; on a tree without `guest-ranges` |
+
+A dump of a real machine's tree goes through `tests/trees/scrub.py` before it is added: it takes out
+serial numbers, MAC addresses, ids and seeds. A driver's suite takes these trees through the fixture
+`tree_blobs` and adds its own beside them, each a board's tree with one thing changed.
 
 A logic test fails, and is not skipped, when vamos or the program is missing. A logic program is
 checked against the files it is made of: the sources its objects were compiled

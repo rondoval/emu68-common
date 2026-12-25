@@ -4,7 +4,7 @@ under vamos: for every device our drivers use, its 68k register addresses, its i
 reaches by DMA.
 
 What a test expects is what the device tree contract says
-(emu68-driver-stack/docs/devicetree-contract-proposal.md), not what the helpers answer today. A tree comes in
+(emu68-driver-stack/docs/devicetree-contract.md), not what the helpers answer today. A tree comes in
 two forms: today's, as an Emu68 in use hands it over (section 8.1 says what a helper makes of it), and the new
 form (sections 5.5 to 5.7, <board>-guest)."""
 from __future__ import annotations
@@ -321,7 +321,7 @@ def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -
     ("cm4", "brcm,bcm2711-vchiq", {"mailbox@7e00b840"}, set()),                     # no status
     ("cm4", "generic-xhci", {"xhci@7e9c0000"}, set()),                              # "okay"
     ("cm4", "raspberrypi,hevc-dec", {"codec@7eb10000"}, set()),                     # not its first name
-    ("cm4", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),                # Linux does not use it (9.7)
+    ("cm4", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),                # Linux does not use it (8.1)
     ("pi3", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),
     ("cm4-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),          # "okay", as Emu68 will set it (R8)
     ("pi3-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),
@@ -329,6 +329,8 @@ def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -
     ("pi5", "brcm,bcm2712-pcie", {"pcie@1000110000", "pcie@1000120000"}, {"pcie@1000100000"}),
     ("pi5-guest", "brcm,bcm2712-pcie", {"pcie@1000110000"}, {"pcie@1000100000", "pcie@1000120000"}),    # Emu68's own
     ("pi5-guest", "snps,dwc3", {"usb@200000", "usb@300000"}, set()),                # below the reserved bridge (R8)
+    ("pi5", "raspberrypi,rp1-pwm", {"pwm@9c000"}, {"pwm@98000"}),
+    ("pi5-guest", "raspberrypi,rp1-pwm", set(), {"pwm@98000", "pwm@9c000"}),        # the fan is Emu68's (5.7)
     ("cm4", "brcm,bcm2711", {""}, set()),                                           # the root
     ("cm4", "brcm,bcm2711-vch", set(), set()),                                      # a part of a name
     ("shapes", "test,common", {"device@0", "device@100001000"}, {"device@100002000"}),      # none, "ok"; "fail"
@@ -565,7 +567,8 @@ def _free(ask, tree: str, find: str, question: str, *numbers: int) -> list[int]:
 @pytest.mark.parametrize("tree, find, pins, free", [
     ("cm4-guest", "alias=gpio", (0, 5, 27, 28, 29, 30, 46, 57), [30, 46, 57]),      # genet's start at 46
     ("pi3-guest", "alias=gpio", (0, 5, 27, 28, 29, 30, 53), [30, 53]),
-    ("pi5-guest", f"open={RP1}/gpio@d0000", (0, 14, 27, 28, 32, 53), [28, 32, 53]),        # 28: the slot's power
+    ("pi5-guest", f"open={RP1}/gpio@d0000", (0, 14, 27, 28, 29, 32, 44, 45, 46, 53),
+     [28, 32, 44, 46, 53]),                                                          # 28: the slot's power
     # An Emu68 that does not say what it holds
     ("cm4", "alias=gpio", (0, 29, 30), [0, 29, 30]),
     ("pi3", "alias=gpio", (0, 29, 30), [0, 29, 30]),
@@ -583,7 +586,7 @@ CM4_FIRMWARE = [0, 2, 4, 5, 6, 7, 8, 9, 10]     # brcm,dma-channel-mask = <0x7f5
 
 
 @pytest.mark.parametrize("tree, find, channels, free", [
-    ("pi5-guest", f"open={RP1}/dma@188000", range(8), [0, 2, 3, 4, 5, 6]),      # the RP1's channels 2 and 8
+    ("pi5-guest", f"open={RP1}/dma@188000", range(8), [0, 2, 3, 4, 5, 6, 7]),   # the RP1's channel 2
     ("pi5", f"open={RP1}/dma@188000", range(8), list(range(8))),                # no marking
     ("cm4", "phandle=0x0c", range(12), CM4_FIRMWARE),
     ("cm4-guest", "phandle=0x0c", range(12), CM4_FIRMWARE),
@@ -614,7 +617,7 @@ def test_only_the_new_form_carries_the_flag(ask):
     assert flags == {tree: "yes" if tree.endswith("-guest") else "no" for tree in TREES}
 
 
-# What every print and every wait reads, whatever the driver: the clock and the debug port (9.7).
+# What every print and every wait reads, whatever the driver: the clock and the debug port (5.4).
 
 @pytest.mark.parametrize("tree, address", [
     ("cm4", 0xF2003000), ("cm4-guest", 0xF2003000), ("pi3", 0xF2003000), ("pi3-guest", 0xF2003000),

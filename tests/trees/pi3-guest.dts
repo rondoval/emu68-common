@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * pi3-guest.dts - pi3-regions.dts in the new form of the device tree contract
- * (emu68-driver-stack/docs/devicetree-contract-proposal.md). The document gives no
+ * (emu68-driver-stack/docs/devicetree-contract.md). The document gives no
  * addresses for a Pi 3: these follow from its rules R1 to R5 and its sections 5.6
  * and 5.7. /soc's ranges are in the new form already.
  */

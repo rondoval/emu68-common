@@ -14,6 +14,8 @@
 #include <utility/hooks.h>
 #include <utility/tagitem.h>
 
+#include <string.h>
+
 #include <emu68test/logic.h>
 
 /* The LVOs modelled, from the NDK's lvo/exec_lib.i and lvo/utility_lib.i. */
@@ -35,6 +37,7 @@ enum ExecLvo : LONG
     LVO_SIGNAL = -324,
     LVO_PUT_MSG = -366,
     LVO_REPLY_MSG = -378,
+    LVO_OPEN_RESOURCE = -498,
     LVO_COPY_MEM = -624,
     LVO_COPY_MEM_QUICK = -630,
     LVO_ALLOC_VEC = -684,
@@ -66,6 +69,8 @@ static struct Message *posted[LOGIC_CALLS_MAX]; /* what PutMsg() posted, oldest 
 static ULONG postedFirst;
 static ULONG postedCount;
 static LONG forbids;
+static const char *resourceName; /* the resource OpenResource() finds, NULL without one */
+static APTR resource;
 static ULONG failingAllocations;
 
 /**
@@ -396,6 +401,28 @@ static void stub_reply_msg(struct Message *message asm("a1"))
     logic_record(LOGIC_REPLYMSG, message, 0);
 }
 
+/**
+ * logic_resource() - Say which resource OpenResource() finds.
+ * @name: its name; the only one there is.
+ * @base: its base.
+ */
+void logic_resource(const char *name, APTR base)
+{
+    resourceName = name;
+    resource = base;
+}
+
+/**
+ * stub_open_resource() - OpenResource(): the resource logic_resource() gave.
+ * @name: the name asked for.
+ *
+ * Return: its base; NULL for any other name.
+ */
+static APTR stub_open_resource(const char *name asm("a1"))
+{
+    return resourceName != NULL && strcmp(name, resourceName) == 0 ? resource : NULL;
+}
+
 /* The CPU's caches are vamos's: nothing to push, the whole length is contiguous. */
 /**
  * stub_cache_pre_dma() - CachePreDMA(): vamos has no caches to push.
@@ -442,6 +469,7 @@ static const struct FakeFunction execFunctions[] = {
     {LVO_SIGNAL, (APTR)stub_signal},
     {LVO_PUT_MSG, (APTR)stub_put_msg},
     {LVO_REPLY_MSG, (APTR)stub_reply_msg},
+    {LVO_OPEN_RESOURCE, (APTR)stub_open_resource},
     {LVO_COPY_MEM, (APTR)stub_copy_mem},
     {LVO_COPY_MEM_QUICK, (APTR)stub_copy_mem},
     {LVO_ALLOC_VEC, (APTR)stub_alloc_vec},

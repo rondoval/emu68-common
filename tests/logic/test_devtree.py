@@ -10,8 +10,6 @@ form (sections 5.5 to 5.7, <board>-guest)."""
 from __future__ import annotations
 
 import re
-import shutil
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -174,16 +172,9 @@ def cases() -> list:
 
 
 @pytest.fixture(scope="session")
-def blobs(tmp_path_factory) -> Path:
-    """The trees as blobs, in one directory. Without dtc the tests fail: a tool that is missing proves nothing."""
-    if shutil.which("dtc") is None:
-        pytest.fail("dtc is not installed (Debian and Ubuntu: device-tree-compiler)")
-    where = tmp_path_factory.mktemp("trees")
-    for tree in (*TREES, *MADE_UP):
-        done = subprocess.run(["dtc", "-q", "-I", "dts", "-O", "dtb", "-o", str(where / f"{tree}.dtb"),
-                               str(SOURCES / f"{tree}.dts")], capture_output=True, text=True)
-        assert done.returncode == 0, f"{tree}.dts: {done.stderr}"
-    return where
+def blobs(tree_blobs) -> Path:
+    """The trees as blobs, in one directory."""
+    return tree_blobs(*TREES, *MADE_UP, own=SOURCES)
 
 
 @pytest.fixture(scope="session")
@@ -483,6 +474,11 @@ def test_a_reg_record_or_interrupt_that_is_not_there_has_no_answer(ask):
 def test_lookups_that_find_nothing_answer_nothing(ask):
     missed = ask("cm4", "alias=nothing", "symbol=nothing", "phandle=0xfffffff0", "open=/soc/nothing", "open=soc")
     assert [step["node"] for step in missed] == ["(null)"] * len(missed)
+
+
+def test_a_driver_opens_the_served_tree_as_the_resource(ask):
+    """The harness's own part: the fake exec's OpenResource()."""
+    assert ask("cm4", "resource")[0]["resource"] == "yes"
 
 
 def test_questions_about_no_node_answer_nothing(ask):

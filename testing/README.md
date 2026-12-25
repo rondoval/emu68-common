@@ -15,15 +15,16 @@ component keeps its own `tests/` with its tests, rigs and baselines, and builds 
 | `selftest/logicself.c` | LogicSelf, the harness's own logic program |
 | `requirements.txt` | what the package needs; a suite's `run.sh` installs it into the suite's venv |
 
-The stack installs the package to `<install>/share/emu68-testing/` and the libraries and headers
-with the rest of emu68-common, so a suite finds them where it finds its artefacts, and no
-component reaches into another's tree.
+The stack installs the package to `<install>/share/emu68-testing/`, the boards' device trees
+(`tests/trees/*.dts`) to `trees/` in the same place, and the libraries and headers with the rest of
+emu68-common, so a suite finds them where it finds its artefacts, and no component reaches into
+another's tree.
 
 ## The package
 
 | Module | What it does |
 |---|---|
-| `plugin.py` | the pytest plugin a suite loads: the shared options, the `covers` marker, the report hooks, the fixtures `build_info`, `rundir`, `capture`, `debuglog`, `logic_program`, `test_dir`; `connect()` for the suite's own `device` fixture |
+| `plugin.py` | the pytest plugin a suite loads: the shared options, the `covers` marker, the report hooks, the fixtures `build_info`, `rundir`, `capture`, `debuglog`, `logic_program`, `tree_blobs`, `test_dir`; `connect()` for the suite's own `device` fixture |
 | `machine.py` | `Device`: commands, program runs, uploads with read-back, background jobs (`Job`), detached scripts, reboots |
 | `install.py` | `Installer`: the build into its real places, the machine's own files kept on the host first, restore |
 | `debuglog.py` | `DebugLog`: Emu68's serial output captured for the session, read by marks |
@@ -35,6 +36,7 @@ component reaches into another's tree.
 | `perf.py` | a profile build's perf slots from the debug log |
 | `build.py` | `BuildInfo`: a component's flavour from the stack build's `CMakeCache.txt` |
 | `vamos.py` | logic programs: found in the build dir, checked against their sources, run under vamos |
+| `trees.py` | device trees compiled with `dtc` for a logic program |
 | `gates.py` | kernel-doc and complexity over the files a suite calls its own; complexity at most 10, an allow-list entry 15, unless the suite sets its own limits |
 | `trace.py` | traceability: a suite's items, the tests that cover them, known gaps with their reasons, `TRACEABILITY.md` |
 
@@ -63,10 +65,18 @@ Two things follow from `kv.c` printing through stdio:
 
 ## A device tree for a logic program
 
-Code that reads the tree through `devicetree.resource` gets `logic_devicetree(blob, size)`: a base that
-serves a blob `dtc` made, with the resource's own habits (`fakedt.c` lists them; children come last one
-first, and `/soc` opens `/soc@107c000000`). The code under test must have the debug printers compiled out,
-as nothing answers at the debug port under vamos: emu68-common's `tests/logic/CMakeLists.txt` shows how.
+Code that reads the tree through `devicetree.resource` gets `logic_devicetree(blob, size)`, or
+`logic_devicetree_file(name)`: a base that serves a blob `dtc` made, with the resource's own habits
+(`fakedt.c` lists them; children come last one first, and `/soc` opens `/soc@107c000000`). The fake exec's
+`OpenResource()` finds it too. Nothing answers at the debug port under vamos: the lines of the library's
+helpers go nowhere in such a program, and the code under test has to be built without debug output (call
+`emu68_debug_definitions()` in the driver's directory, not in one above the tests).
+
+The blobs come from the fixture `tree_blobs(<name>..., own=<directory>)`. It compiles the trees named, the
+installed ones (`cm4`, `cm4-guest`, `pi5`, ...) or the suite's own `.dts` files in `own`, and returns the
+directory with the `<name>.dtb` files, which the test gives the program as a volume. A tree of the suite's
+own can start from an installed one: `/include/ "cm4-guest.dts"`, then only what differs. `dtc` has to be
+installed; without it the tests fail.
 
 ## Starting a suite in a component
 

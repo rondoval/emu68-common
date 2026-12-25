@@ -7,7 +7,8 @@
 #   Emu68Common::logic  support for a logic test program run under vamos: fake
 #                       exec, utility and devicetree bases, the step loop
 #   emu68test           the host side, a Python package, installed to
-#                       share/emu68-testing/
+#                       share/emu68-testing/ with the boards' device trees
+#                       (tests/trees/)
 #
 # Hosted (-mcrt=nix20, the toolchain default) code: the freestanding flags of
 # `common` are PRIVATE to that target and do not reach this directory.
@@ -42,4 +43,6 @@ install(TARGETS kv logic EXPORT Emu68CommonTargets ARCHIVE DESTINATION lib)
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY emu68test DESTINATION share/emu68-testing
     FILES_MATCHING PATTERN "*.py" PATTERN "__pycache__" EXCLUDE)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/tests/trees DESTINATION share/emu68-testing
+    FILES_MATCHING PATTERN "*.dts" PATTERN "__pycache__" EXCLUDE)
 install(FILES requirements.txt DESTINATION share/emu68-testing)

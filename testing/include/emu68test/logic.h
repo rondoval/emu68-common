@@ -63,6 +63,8 @@ struct Library *fake_library_create(const char *name, ULONG slots, ULONG baseSiz
 struct ExecBase *logic_exec(void);
 struct Library *logic_utility(void);
 struct Library *logic_devicetree(const void *blob, ULONG size); /* NULL when @blob is no whole tree */
+struct Library *logic_devicetree_file(const char *name);            /* the same, the blob from a file */
+void logic_resource(const char *name, APTR base); /* what OpenResource() finds; logic_devicetree() calls it */
 LONG logic_forbids(void);
 /* The next @count allocations the code under test asks the fake exec for fail. */
 void logic_fail_allocations(ULONG count);

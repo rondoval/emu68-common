@@ -20,6 +20,9 @@
 #include <exec/libraries.h>
 #include <exec/memory.h>
 
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <emu68test/logic.h>
@@ -89,6 +92,7 @@ struct Reader
 };
 
 static struct TreeNode *root;
+static const char resourceName[] = "devicetree.resource";
 static const char nullName[] = "(null)"; /* what the resource answers for the name of nothing */
 
 /**
@@ -349,10 +353,41 @@ static const struct FakeFunction treeFunctions[] = {
     {LVO_GET_KEY_NAME, (APTR)stub_get_key_name},
 };
 
+/*
+ * The library's helpers over the tree (devtree.h) say on the debug port what they do not find,
+ * and nothing answers there under vamos. These two, linked with the served tree, take the place
+ * of the library's printer. Its header declares them only for a build that prints.
+ */
+void debug_vprintf(const char *fmt, va_list args);
+void PrintPistorm(const char *fmt, ...);
+
+/**
+ * debug_vprintf() - Print nothing.
+ * @fmt: the format.
+ * @args: its arguments.
+ */
+void debug_vprintf(const char *fmt, va_list args)
+{
+    (void)fmt;
+    (void)args;
+}
+
+/**
+ * PrintPistorm() - Print nothing.
+ * @fmt: the format.
+ * @...: its arguments.
+ */
+void PrintPistorm(const char *fmt, ...)
+{
+    (void)fmt;
+}
+
 /**
  * logic_devicetree() - devicetree.resource serving a blob; a later call changes the blob.
  * @blob: the blob, in memory aligned to a cell; it stays the caller's and in use.
  * @size: the bytes there.
+ *
+ * The fake exec's OpenResource() finds it from then on.
  *
  * Return: the base, or NULL when @blob is no whole tree (or no memory is left).
  */
@@ -373,7 +408,48 @@ struct Library *logic_devicetree(const void *blob, ULONG size)
         return NULL;
     root = reader.root;
     if (base == NULL)
-        base = fake_library_create("devicetree.resource", DEVICETREE_SLOTS, sizeof(struct Library), NULL,
+        base = fake_library_create(resourceName, DEVICETREE_SLOTS, sizeof(struct Library), NULL,
                                    treeFunctions, LOGIC_COUNT_OF(treeFunctions));
+    logic_resource(resourceName, base);
     return base;
+}
+
+/**
+ * read_file() - Read a whole file.
+ * @name: the file.
+ * @size: set to its size.
+ *
+ * Return: its content, never freed; NULL when it cannot be read.
+ */
+static void *read_file(const char *name, ULONG *size)
+{
+    FILE *file = fopen(name, "rb");
+    if (file == NULL)
+        return NULL;
+
+    void *content = NULL;
+    fseek(file, 0, SEEK_END);
+    long length = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    if (length > 0)
+        content = malloc((size_t)length);
+    if (content != NULL && fread(content, 1, (size_t)length, file) != (size_t)length)
+        content = NULL;
+    fclose(file);
+    *size = (ULONG)length;
+    return content;
+}
+
+/**
+ * logic_devicetree_file() - logic_devicetree() with the blob from a file.
+ * @name: the file.
+ *
+ * Return: the base, or NULL when the file is no whole tree.
+ */
+struct Library *logic_devicetree_file(const char *name)
+{
+    ULONG size = 0;
+    const void *blob = read_file(name, &size);
+
+    return blob != NULL ? logic_devicetree(blob, size) : NULL;
 }

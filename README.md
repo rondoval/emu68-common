@@ -80,7 +80,7 @@ The remaining headers are small, mostly inline helpers shared by the drivers. Ea
 
 | Header | Provides |
 |---|---|
-| `types.h` | Fixed-width integer types (`u8`–`u64`, `s8`–`s64`), little-endian MMIO types (`__le8`–`__le64`), `dma_addr_t`, and `likely()`/`unlikely()` branch hints. |
+| `types.h` | Fixed-width integer types (`u8`–`u64`, `s8`–`s64`), little-endian MMIO types (`__le8`–`__le64`), `dma_addr_t` and `bus_addr_t` (an address as a device on the bus uses it), and `likely()`/`unlikely()` branch hints. |
 | `bits.h` | Bit and alignment helpers: `ALIGN_UP`, `DIV_CEIL`, `BIT()`, mask extract/insert/update, `log2_floor_u32/u64`, `round_up_pow2_u32/u64`, and `u64` hi/lo splits. |
 | `bitops.h` | Atomic bit operations on a word several tasks change: `set_bit`, `clear_bit`, `test_and_set_bit`, `test_and_clear_bit` (each one `bset`/`bclr`, which no task switch or interrupt splits on the one 68k) and `test_bit`. Linux's names and arguments. m68k only (inline asm). |
 | `byteorder.h` | Endianness conversion macros (`le16`/`le32`/`le64`, `be16`/`be32`/`be64`) between the CPU's byte order and device data; correct on the big-endian m68k and on a little-endian host. |

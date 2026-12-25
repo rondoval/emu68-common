@@ -39,6 +39,7 @@
  *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
  *     region=<name>           DT_GetEmu68Range(), whatever the node
  *     guest                   DT_HasGuestRanges(), whatever the node
+ *     resource                whether the fake exec's OpenResource() finds the served tree, and nothing else
  *     clock                   DT_GetClock(), whatever the node
  *     debug-port              DT_GetDebugPort(), whatever the node
  *
@@ -60,10 +61,10 @@
 
 #define __NOLIBBASE__
 #include <proto/devicetree.h>
+#include <proto/exec.h>
 #include <exec/libraries.h>
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <byteorder.h>
@@ -181,32 +182,6 @@ static void print_interrupt(struct Tree *tree, const char *prefix, BOOL found, c
 }
 
 /**
- * read_file() - Read a whole file.
- * @name: the file.
- * @size: set to its size.
- *
- * Return: its content, never freed; NULL when it cannot be read.
- */
-static void *read_file(const char *name, ULONG *size)
-{
-    FILE *file = fopen(name, "rb");
-    if (file == NULL)
-        return NULL;
-
-    void *content = NULL;
-    fseek(file, 0, SEEK_END);
-    long length = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    if (length > 0)
-        content = malloc((size_t)length);
-    if (content != NULL && fread(content, 1, (size_t)length, file) != (size_t)length)
-        content = NULL;
-    fclose(file);
-    *size = (ULONG)length;
-    return content;
-}
-
-/**
  * step_tree() - Serve a blob and choose its root.
  * @context: the program's state.
  * @prefix: the step's prefix.
@@ -217,11 +192,9 @@ static void *read_file(const char *name, ULONG *size)
 static BOOL step_tree(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
-    ULONG size = 0;
-    void *blob = operands != NULL ? read_file(operands, &size) : NULL;
 
     (void)prefix;
-    tree->DeviceTreeBase = blob != NULL ? logic_devicetree(blob, size) : NULL;
+    tree->DeviceTreeBase = operands != NULL ? logic_devicetree_file(operands) : NULL;
     if (tree->DeviceTreeBase == NULL)
         return FALSE;
     struct Library *DeviceTreeBase = tree->DeviceTreeBase;
@@ -466,6 +439,24 @@ static BOOL step_guest(void *context, const char *prefix, const char *operands)
     struct Tree *tree = context;
 
     logic_print_flag(prefix, ".guest", DT_HasGuestRanges(tree->DeviceTreeBase));
+    return operands == NULL;
+}
+
+/**
+ * step_resource() - Open devicetree.resource through the fake exec, and a resource that is not there.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: none.
+ *
+ * Return: FALSE for operands.
+ */
+static BOOL step_resource(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct ExecBase *SysBase = logic_exec();
+
+    logic_print_flag(prefix, ".resource", OpenResource((CONST_STRPTR) "devicetree.resource") == tree->DeviceTreeBase &&
+                                              OpenResource((CONST_STRPTR) "misc.resource") == NULL);
     return operands == NULL;
 }
 
@@ -912,6 +903,7 @@ static const struct LogicStep steps[] = {
     {"memory-region", step_memory_region},
     {"region", step_region},
     {"guest", step_guest},
+    {"resource", step_resource},
     {"clock", step_clock},
     {"debug-port", step_debug_port},
     {"hpet", step_hpet},

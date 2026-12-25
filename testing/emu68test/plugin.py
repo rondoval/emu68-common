@@ -36,7 +36,7 @@ from typing import Callable
 
 import pytest
 
-from . import vamos
+from . import trees, vamos
 from .build import BuildInfo
 from .debuglog import ADAPTERS, DebugLog, garbled
 from .machine import Device, Unreachable, client
@@ -247,6 +247,16 @@ def logic_program(request) -> Callable[[str], vamos.Program]:
         return checked[name]
 
     return program
+
+
+@pytest.fixture(scope="session")
+def tree_blobs(tmp_path_factory) -> Callable[..., Path]:
+    """Device trees by name, as blobs in a directory of their own: tree_blobs("cm4", "mine", own=TREES) gives the
+    directory with cm4.dtb and mine.dtb, for a program's volumes (trees.py). A test that asks for them fails
+    without dtc: a tool that is missing proves nothing."""
+    def blobs(*names: str, own: Path | None = None) -> Path:
+        return trees.compile_trees(tmp_path_factory.mktemp("trees"), *names, own=own)
+    return blobs
 
 
 @pytest.fixture(autouse=True)

@@ -37,6 +37,8 @@ Changes since 2.10.0.
 - **`timing.h` no longer includes `errors.h`.** A file that uses its codes includes it.
 - **`debug_putch()` is gone from `debug.h`.** `debug_vprintf()` prints a format and a
   `va_list`, which is what it was used for. `debug.h` no longer includes `format.h`.
+- **`PIN_RGMII_MDIO` and `PIN_RGMII_MDC` are gone from `bcm_gpio.h`.** They say how the
+  Ethernet PHY of a Pi 4 is wired, so they are `genet.device`'s now, their only user.
 
 ## New APIs
 
@@ -87,6 +89,11 @@ Changes since 2.10.0.
 - **`devtree.h`: `DT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
   whose root addresses are all 68k addresses. No released Emu68 does yet. The other
   calls ask it themselves and work with either kind of tree.
+- **`types.h`: `bus_addr_t`,** 64 bits wide, names an address as a device on the bus
+  uses it. On a Pi 5 that is not the 68k's address of the same memory.
+- **The test harness compiles device trees** (`emu68test`, the fixture `tree_blobs`). The
+  trees of the CM4, the PI5 and a Pi 3, in today's form and the new one, are installed
+  with it, so a driver's own tests can use them.
 
 `DT_GetDmaWindow()` stays as it was, for `vchiq.device`. New code uses
 `DT_GetDmaWindow64()`, which takes the shorter name when the old call goes.

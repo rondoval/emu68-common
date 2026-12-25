@@ -15,9 +15,6 @@ extern "C"
 
 	struct clock; /* timing.h */
 
-#define PIN_RGMII_MDIO 28
-#define PIN_RGMII_MDC 29
-
 	typedef enum tGpioAlternativeFunction
 	{
 		GPIO_AF_INPUT = 0b000,

@@ -595,24 +595,6 @@ BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *si
 	return found;
 }
 
-/* The path the property @name of the node @table (/aliases, /__symbols__) holds; NULL if none. */
-static CONST_STRPTR dt_path_of(APTR DeviceTreeBase, CONST_STRPTR table, CONST_STRPTR name)
-{
-	APTR key = DT_OpenKey(table);
-	if (key == NULL)
-	{
-		Kprintf("[devtree] %s: Failed to open key %s\n", __func__, table);
-		return NULL;
-	}
-
-	CONST_STRPTR value = DT_GetPropValue(DT_FindProperty(key, name));
-	DT_CloseKey(key);
-
-	if (value == NULL)
-		Kprintf("[devtree] %s: %s has no %s\n", __func__, table, name);
-	return value;
-}
-
 /**
  * DT_GetAlias() - Look up the path an entry of /aliases names.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
@@ -622,20 +604,19 @@ static CONST_STRPTR dt_path_of(APTR DeviceTreeBase, CONST_STRPTR table, CONST_ST
  */
 CONST_STRPTR DT_GetAlias(APTR DeviceTreeBase, CONST_STRPTR alias)
 {
-	return dt_path_of(DeviceTreeBase, (CONST_STRPTR) "/aliases", alias);
-}
+	APTR key = DT_OpenKey((CONST_STRPTR) "/aliases");
+	if (key == NULL)
+	{
+		Kprintf("[devtree] %s: Failed to open key /aliases\n", __func__);
+		return NULL;
+	}
 
-/**
- * DT_OpenSymbol() - Open the node a label names in /__symbols__.
- * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @label: the label, e.g. "vchiq".
- *
- * Return: the node from DT_OpenKey(); NULL if the tree has no symbols or no such label.
- */
-APTR DT_OpenSymbol(APTR DeviceTreeBase, CONST_STRPTR label)
-{
-	CONST_STRPTR path = dt_path_of(DeviceTreeBase, (CONST_STRPTR) "/__symbols__", label);
-	return path != NULL ? DT_OpenKey(path) : NULL;
+	CONST_STRPTR value = DT_GetPropValue(DT_FindProperty(key, alias));
+	DT_CloseKey(key);
+
+	if (value == NULL)
+		Kprintf("[devtree] %s: /aliases has no %s\n", __func__, alias);
+	return value;
 }
 
 /*

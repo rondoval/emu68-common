@@ -69,13 +69,6 @@ BOOL DT_HasGuestRanges(APTR DeviceTreeBase);
 /* The path an entry of /aliases names; NULL if there is no such alias. */
 CONST_STRPTR DT_GetAlias(APTR DeviceTreeBase, CONST_STRPTR alias);
 
-/*
- * DT_OpenKey() of the node a label names in /__symbols__ (the labels overlays
- * refer to, e.g. "vchiq" for &vchiq; the Pi firmware's trees carry them); NULL
- * if the tree has no symbols or no such label.  For nodes without an alias.
- */
-APTR DT_OpenSymbol(APTR DeviceTreeBase, CONST_STRPTR label);
-
 /* The node at or below @key whose "phandle" is @phandle; NULL if none. */
 APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle);
 

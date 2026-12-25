@@ -45,6 +45,9 @@ Changes since 2.10.0.
 - **`timing.h` no longer includes `errors.h`.** A file that uses its codes includes it.
 - **`debug_putch()` is gone from `debug.h`.** `debug_vprintf()` prints a format and a
   `va_list`, which is what it was used for. `debug.h` no longer includes `format.h`.
+- **`DT_OpenSymbol()` is removed** (`devtree.h`). It found a node by its label in
+  `/__symbols__`, which are names for overlays: a tree need not have them, and they do not
+  say whether a driver may take the node. `DT_FindCompatible()` replaces it.
 - **`PIN_RGMII_MDIO` and `PIN_RGMII_MDC` are gone from `bcm_gpio.h`.** They say how the
   Ethernet PHY of a Pi 4 is wired, so they are `genet.device`'s now, their only user.
 

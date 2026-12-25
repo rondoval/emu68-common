@@ -11,7 +11,6 @@
  *     tree=<file>             the blob to serve; the root is chosen. Always the first step.
  *     open=<path>             DT_OpenKey()
  *     alias=<name>            DT_GetAlias(), then DT_OpenKey()
- *     symbol=<label>          DT_OpenSymbol()
  *     phandle=<number>        DT_FindByPHandle() from the root
  *     find=<name>             the first DT_FindCompatible() a driver may take
  *     next=<name>             the one after the chosen node
@@ -239,25 +238,6 @@ static BOOL step_alias(void *context, const char *prefix, const char *operands)
         return FALSE;
     CONST_STRPTR path = DT_GetAlias(DeviceTreeBase, (CONST_STRPTR)operands);
     tree->key = path != NULL ? DT_OpenKey(path) : NULL;
-    return TRUE;
-}
-
-/**
- * step_symbol() - Choose the node a label names.
- * @context: the program's state.
- * @prefix: the step's prefix.
- * @operands: the label.
- *
- * Return: FALSE without one.
- */
-static BOOL step_symbol(void *context, const char *prefix, const char *operands)
-{
-    struct Tree *tree = context;
-
-    (void)prefix;
-    if (operands == NULL)
-        return FALSE;
-    tree->key = DT_OpenSymbol(tree->DeviceTreeBase, (CONST_STRPTR)operands);
     return TRUE;
 }
 
@@ -852,7 +832,6 @@ static const struct LogicStep steps[] = {
     {"tree", step_tree},
     {"open", step_open},
     {"alias", step_alias},
-    {"symbol", step_symbol},
     {"phandle", step_phandle},
     {"find", step_find},
     {"next", step_next},

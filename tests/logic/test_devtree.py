@@ -82,6 +82,9 @@ PI3_ARMCTRL = "interrupt-controller@7e00b200"   # <bank line>
 
 CM4_VCHIQ = "find=brcm,bcm2711-vchiq"           # as vchiq.device looks it up
 PI3_VCHIQ = "find=brcm,bcm2836-vchiq"
+CM4_HEVC = "find=brcm,bcm2711-hevc-dec"         # as rpivid.codec does
+PI5_HEVC = "find=brcm,bcm2712-hevc-dec"
+CM4_XHCI = "find=generic-xhci"
 
 # The same on both forms of the CM4's tree: Emu68 rewrote /soc already.
 CM4_BOTH = (
@@ -99,18 +102,18 @@ DEVICES: dict[str, tuple[Device, ...]] = {
     "cm4": (
         *CM4_BOTH,
         Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xF7580000,), (189, 190), CM4_RAM),
-        Device("xhci", "symbol=xhci", "generic-xhci", (0xF89C0000,), (208,), CM4_RAM),
+        Device("xhci", CM4_XHCI, "generic-xhci", (0xF89C0000,), (208,), CM4_RAM),
         Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xF7500000,), (179, 180), CM4_RAM),
-        Device("hevc", "symbol=hevc_dec", "raspberrypi,hevc-dec", (0xF8B00000, 0xF8B10000), (130,), CM4_RAM),
+        Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF8B00000, 0xF8B10000), (130,), CM4_RAM),
         # Its bus is not one an old Emu68 rewrote (8.1): the host address there is no answer
         Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (None,), (158,), CM4_RAM),
     ),
     "cm4-guest": (
         *CM4_BOTH,
         Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xF4D80000,), (189, 190), CM4_RAM),
-        Device("xhci", "symbol=xhci", "generic-xhci", (0xF29C0000,), (208,), CM4_RAM),
+        Device("xhci", CM4_XHCI, "generic-xhci", (0xF29C0000,), (208,), CM4_RAM),
         Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xF4D00000,), (179, 180), CM4_RAM),
-        Device("hevc", "symbol=hevc_dec", "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_RAM),
+        Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_RAM),
         Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (0xF2340000,), (158,), CM4_RAM),
     ),
     # The PI5's beta kernel: no ranges lead to a 68k address, so there is no register address to answer.
@@ -118,15 +121,15 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         Device("gic", "phandle=1", "arm,gic-400", (None, None), (25,)),
         Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (None,), (65,), UNREACHED),
         Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (None,), (96, 97, 98, 99)),
-        Device("reset", "symbol=bcm_reset", "brcm,brcmstb-reset", (None,)),
-        Device("rescal", "symbol=pcie_rescal", "brcm,bcm7216-pcie-sata-rescal", (None,)),
-        Device("pcie1", "symbol=pcie1", "brcm,bcm2712-pcie", (None,), (255, 256), PI5_RAM),
-        Device("hevc", "symbol=hevc_dec", "raspberrypi,hevc-dec", (None, None), (130,), PI5_RAM),
-        Device("rp1-xhci0", "symbol=rp1_usb0", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
+        Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (None,)),
+        Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (None,)),
+        Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (None,), (255, 256), PI5_RAM),
+        Device("hevc", PI5_HEVC, "raspberrypi,hevc-dec", (None, None), (130,), PI5_RAM),
+        Device("rp1-xhci0", f"open={RP1}/usb@200000", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
                lines("rp1", (31, 1))),
-        Device("rp1-xhci1", "symbol=rp1_usb1", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
+        Device("rp1-xhci1", f"open={RP1}/usb@300000", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
                lines("rp1", (36, 1))),
-        Device("rp1-gpio", "symbol=rp1_gpio", "raspberrypi,rp1-gpio", (None, None, None), (None,),
+        Device("rp1-gpio", f"open={RP1}/gpio@d0000", "raspberrypi,rp1-gpio", (None, None, None), (None,),
                lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
     ),
     # An RP1 interrupt is no GIC number: section 6 routes it (step 4e; xHCI 0, line 31, ends at GIC 191).
@@ -134,15 +137,15 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         Device("gic", "phandle=1", "arm,gic-400", (0xF2480000, 0xF2481000), (25,)),
         Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF4013880,), (65,), UNREACHED),
         Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (0xF4003000,), (96, 97, 98, 99)),
-        Device("reset", "symbol=bcm_reset", "brcm,brcmstb-reset", (0xF7504318,)),
-        Device("rescal", "symbol=pcie_rescal", "brcm,bcm7216-pcie-sata-rescal", (0xF6119500,)),
-        Device("pcie1", "symbol=pcie1", "brcm,bcm2712-pcie", (0xF6110000,), (255, 256), PI5_RAM),
-        Device("hevc", "symbol=hevc_dec", "raspberrypi,hevc-dec", (0xF6800000, 0xF6840000), (130,), PI5_RAM),
-        Device("rp1-xhci0", "symbol=rp1_usb0", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_RP1,
+        Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (0xF7504318,)),
+        Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (0xF6119500,)),
+        Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (0xF6110000,), (255, 256), PI5_RAM),
+        Device("hevc", PI5_HEVC, "raspberrypi,hevc-dec", (0xF6800000, 0xF6840000), (130,), PI5_RAM),
+        Device("rp1-xhci0", f"open={RP1}/usb@200000", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_RP1,
                lines("rp1", (31, 1))),
-        Device("rp1-xhci1", "symbol=rp1_usb1", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_RP1,
+        Device("rp1-xhci1", f"open={RP1}/usb@300000", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_RP1,
                lines("rp1", (36, 1))),
-        Device("rp1-gpio", "symbol=rp1_gpio", "raspberrypi,rp1-gpio", (0xF30D0000, 0xF30E0000, 0xF30F0000), (None,),
+        Device("rp1-gpio", f"open={RP1}/gpio@d0000", "raspberrypi,rp1-gpio", (0xF30D0000, 0xF30E0000, 0xF30F0000), (None,),
                lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
         # No driver of ours uses it: it is the one device directly under the root
         Device("hvs", "open=/hvs@107c580000", "brcm,bcm2712-hvs", (0xF4580000,)),
@@ -461,7 +464,7 @@ def test_a_reg_record_or_interrupt_that_is_not_there_has_no_answer(ask):
 
 
 def test_lookups_that_find_nothing_answer_nothing(ask):
-    missed = ask("cm4", "alias=nothing", "symbol=nothing", "phandle=0xfffffff0", "open=/soc/nothing", "open=soc")
+    missed = ask("cm4", "alias=nothing", "find=nothing", "phandle=0xfffffff0", "open=/soc/nothing", "open=soc")
     assert [step["node"] for step in missed] == ["(null)"] * len(missed)
 
 
@@ -562,11 +565,11 @@ def _free(ask, tree: str, find: str, question: str, *numbers: int) -> list[int]:
 @pytest.mark.parametrize("tree, find, pins, free", [
     ("cm4-guest", "alias=gpio", (0, 5, 27, 28, 29, 30, 46, 57), [30, 46, 57]),      # genet's start at 46
     ("pi3-guest", "alias=gpio", (0, 5, 27, 28, 29, 30, 53), [30, 53]),
-    ("pi5-guest", "symbol=rp1_gpio", (0, 14, 27, 28, 32, 53), [28, 32, 53]),        # 28: the slot's power
+    ("pi5-guest", f"open={RP1}/gpio@d0000", (0, 14, 27, 28, 32, 53), [28, 32, 53]),        # 28: the slot's power
     # An Emu68 that does not say what it holds
     ("cm4", "alias=gpio", (0, 29, 30), [0, 29, 30]),
     ("pi3", "alias=gpio", (0, 29, 30), [0, 29, 30]),
-    ("pi5", "symbol=rp1_gpio", (0, 27, 28), [0, 27, 28]),
+    ("pi5", f"open={RP1}/gpio@d0000", (0, 27, 28), [0, 27, 28]),
     ("shapes", "open=/markings/pins-two", (0, 3, 4, 11, 12, 13, 14), [4, 11, 14]),
     ("shapes", "open=/markings/pins-end", (0, 15, 0xFFFFFFEF, 0xFFFFFFF0, 0xFFFFFFFF), [0, 15, 0xFFFFFFEF]),
     ("shapes", "open=/markings/pins-odd", (4, 5, 6, 9), [4, 6, 9]),
@@ -580,11 +583,11 @@ CM4_FIRMWARE = [0, 2, 4, 5, 6, 7, 8, 9, 10]     # brcm,dma-channel-mask = <0x7f5
 
 
 @pytest.mark.parametrize("tree, find, channels, free", [
-    ("pi5-guest", "symbol=rp1_dma", range(8), [0, 2, 3, 4, 5, 6]),      # the RP1's channels 2 and 8
-    ("pi5", "symbol=rp1_dma", range(8), list(range(8))),                # no marking
+    ("pi5-guest", f"open={RP1}/dma@188000", range(8), [0, 2, 3, 4, 5, 6]),      # the RP1's channels 2 and 8
+    ("pi5", f"open={RP1}/dma@188000", range(8), list(range(8))),                # no marking
     ("cm4", "phandle=0x0c", range(12), CM4_FIRMWARE),
     ("cm4-guest", "phandle=0x0c", range(12), CM4_FIRMWARE),
-    ("cm4-guest", "symbol=dma40", range(11, 15), [12, 13]),             # it counts as the SoC does
+    ("cm4-guest", "open=/scb/dma@7e007b00", range(11, 15), [12, 13]),             # it counts as the SoC does
     ("shapes", "open=/markings/channels-two", (0, 1, 31, 32, 62, 63, 64), [0, 63]),
     ("shapes", "open=/markings/channels-both", (0, 1), [0]),
     ("shapes", "open=/markings/channels-none", (0, 32), []),
@@ -598,7 +601,7 @@ def test_a_controller_that_is_not_there_has_nothing_free(ask):
     assert (pin["free"], channel["free"]) == ("no", "no")
 
 
-@pytest.mark.parametrize("find", ["symbol=pio", "symbol=mip0", "symbol=pcie2", "symbol=uart10"])
+@pytest.mark.parametrize("find", [f"open={RP1}/pio@178000", "open=/axi/msi-controller@1000130000", "open=/axi/pcie@1000120000", f"open={VC7}/serial@7d001000"])
 def test_what_emu68_keeps_whole_on_a_pi5_is_not_available(ask, find):
     """The block that runs the PiStorm bus, the RP1's interrupt controller and root port, and the log's UART."""
     today, new = (ask(tree, find, "available") for tree in ("pi5", "pi5-guest"))

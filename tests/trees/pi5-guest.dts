@@ -18,7 +18,7 @@
 		ranges = <0x10 0x00000000  0x0 0xf6000000  0x0 0x02000000>,  /* the SoC's peripherals */
 		         <0x1b 0x00000000  0x0 0x80000000  0x0 0x30000000>,  /* the PCIe1 window */
 		         <0x1f 0x00000000  0x0 0xf3000000  0x0 0x00400000>;  /* the RP1 */
-		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x0 0x78000000>;
+		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x0 0x77000000>;
 
 		pcie@1000110000 {       /* #address-cells = <3>, #size-cells = <2> */
 			ranges     = <0x02000000 0x0 0xc0000000  0x1b 0x00000000  0x0 0x30000000>;
@@ -70,15 +70,15 @@
 		/* The Linux kernel's own pool, and its label below */
 		/delete-node/ linux,cma;
 
-		cma@3ba00000 {
+		cma@3aa00000 {
 			compatible = "emu68,cma", "shared-dma-pool";
-			reg = <0x0 0x3ba00000  0x0 0x00400000>;
+			reg = <0x0 0x3aa00000  0x0 0x00400000>;
 			no-map;
 			emu68,cache = "uncached";
 		};
-		rtg@3c000000 {
+		rtg@3b000000 {
 			compatible = "emu68,rtg-memory";
-			reg = <0x0 0x3c000000  0x0 0x02000000>;
+			reg = <0x0 0x3b000000  0x0 0x02000000>;
 			no-map;
 			emu68,cache = "write-through";
 		};

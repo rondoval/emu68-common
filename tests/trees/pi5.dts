@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * pi5.dts - the tree the test PI5's 68k side reads, in today's form: a dump of
- * devicetree.resource on the BCM2712 beta kernel 102f057 (2026-12-13), a
+ * devicetree.resource on the BCM2712 beta v0.2.7, kernel 5c2f082 (2026-12-25), a
  * Raspberry Pi 5. Scrubbed by scrub.py; otherwise as dumped. The firmware built
  * it from the Linux kernel's sources, hence the licence.
  */
@@ -488,7 +488,7 @@
 		serial0 = "/axi/pcie@1000120000/rp1/serial@30000";
 		pio0 = "/axi/pcie@1000120000/rp1/pio@178000";
 		mmc0 = "/soc@107c000000/mmc@fff000";
-		mailbox = "/soc@107c000000/mailbox@7c013880";
+		mailbox = "/emu68/bcm2712-mbox";
 		i2c12 = "/soc@107c000000/i2c@7d005600";
 		i2c11 = "/axi/pcie@1000120000/rp1/i2c@80000";
 		i2c10 = "/axi/pcie@1000120000/rp1/i2c@88000";
@@ -540,7 +540,7 @@
 			rsts = <0x1000>;
 			tryboot = <0x00>;
 			build-timestamp = <0x6b0fc53f>;
-			update-timestamp = <0x6b11e0b8>;
+			update-timestamp = <0x6b29ac4a>;
 			capabilities = <0x7f>;
 			version = "8f766213c5769196abf8b8d03fc773c3c4b3ce1a";
 			boot-mode = <0x01>;
@@ -679,7 +679,7 @@
 	};
 
 	memory@0 {
-		reg = <0x00 0x1000000 0x00 0x3a800000 0x00 0x42000000 0x00 0x37000000>;
+		reg = <0x00 0x1000000 0x00 0x39800000 0x00 0x42000000 0x00 0x36000000>;
 		device_type = "memory";
 	};
 
@@ -2323,7 +2323,7 @@
 			#interrupt-cells = <0x01>;
 			#address-cells = <0x03>;
 			num-lanes = <0x01>;
-			max-link-speed = <0x03>;
+			max-link-speed = <0x02>;
 			linux,pci-domain = <0x01>;
 			device_type = "pci";
 			reg = <0x10 0x110000 0x00 0x9310>;
@@ -3342,14 +3342,15 @@
 	emu68 {
 		variant = "pistorm32lite";
 		dcache-range-ops = <0x01>;
+		pcie-window-size = <0x4000000>;
 		ppc-jit-size = <0x40>;
 		m68k-jit-size = <0x40>;
-		git-hash = "102f05754ada78b02b2cff356a111e4c81b02afc";
+		git-hash = "5c2f082a333f67927adef1e1f503688a6144db95";
 		version = <0x01 0x01 0x00>;
-		idstring = "$VER: Emu68 1.1.0-beta.2 (10.12.2026) git:102f057,dirty";
+		idstring = "$VER: Emu68 1.1.0-beta.2 (25.12.2026) git:5c2f082";
 		#address-cells = <0x01>;
 		#size-cells = <0x01>;
-		vc4-mem = <0x3c000000 0x2000000>;
+		vc4-mem = <0x3b000000 0x2000000>;
 		phandle = <0x109>;
 		logo-color = <0x01>;
 
@@ -3369,6 +3370,11 @@
 			mailbox = <0xf4013880>;
 			gic-irq = <0x69>;
 			reg = <0xf6480000 0x10000>;
+		};
+
+		bcm2712-mbox {
+			reg = <0xf4013880 0x40>;
+			#address-cells = <0x01>;
 		};
 
 		bcm2712-gic400 {
@@ -3417,6 +3423,7 @@
 		};
 
 		diag {
+			putmsg-addr = <0xbfff04>;
 			debug-port = <0xdeadbeef>;
 		};
 
@@ -3451,7 +3458,7 @@
 		};
 
 		cma@0 {
-			reg = <0x3ba00000 0x400000>;
+			reg = <0x3aa00000 0x400000>;
 			phandle = <0x107>;
 		};
 

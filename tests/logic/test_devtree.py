@@ -65,8 +65,8 @@ class Device:
 # tree in today's form the legacy mode cuts to /memory (8.1), so both forms give the same.
 CM4_SOC = (Window(0x01000000, 0x40000000, 0xC1000000),)     # 1 GiB, seen 0xc0000000 higher
 CM4_RAM = (Window(0x01000000, 0x79800000, 0x01000000),)
-PI5_RAM = (Window(0x01000000, 0x79000000, 0x01000000),)
-PI5_RP1 = (Window(0x01000000, 0x79000000, 0x10_01000000),)
+PI5_RAM = (Window(0x01000000, 0x78000000, 0x01000000),)
+PI5_RP1 = (Window(0x01000000, 0x78000000, 0x10_01000000),)
 PI3_SOC = (Window(0x01000000, 0x3B400000, 0xC1000000),)
 PI3_GUEST_SOC = (Window(0x01000000, 0x3A600000, 0xC1000000),)     # to the end of the last region, above /memory
 UNREACHED = (None,)
@@ -119,7 +119,8 @@ DEVICES: dict[str, tuple[Device, ...]] = {
     # The PI5's beta kernel: no ranges lead to a 68k address, so there is no register address to answer.
     "pi5": (
         Device("gic", "phandle=1", "arm,gic-400", (None, None), (25,)),
-        Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (None,), (65,), UNREACHED),
+        # By its path: until mailbox.resource finds this node, the alias leads to /emu68/bcm2712-mbox (8.4)
+        Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (None,), (65,), UNREACHED),
         Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (None,), (96, 97, 98, 99)),
         Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (None,)),
         Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (None,)),
@@ -135,7 +136,7 @@ DEVICES: dict[str, tuple[Device, ...]] = {
     # An RP1 interrupt is no GIC number: section 6 routes it (step 4e; xHCI 0, line 31, ends at GIC 191).
     "pi5-guest": (
         Device("gic", "phandle=1", "arm,gic-400", (0xF2480000, 0xF2481000), (25,)),
-        Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF4013880,), (65,), UNREACHED),
+        Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (0xF4013880,), (65,), UNREACHED),
         Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (0xF4003000,), (96, 97, 98, 99)),
         Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (0xF7504318,)),
         Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (0xF6119500,)),
@@ -490,7 +491,7 @@ def test_any_whole_entry_of_compatible_matches_and_no_part_of_one(ask):
     assert [step["compatible"] for step in steps] == ["yes", "yes", "no", "no"]
 
 
-@pytest.mark.parametrize("tree, base, size", [("cm4", "0x32000000", "0x02000000"), ("pi5", "0x3c000000", "0x02000000"),
+@pytest.mark.parametrize("tree, base, size", [("cm4", "0x32000000", "0x02000000"), ("pi5", "0x3b000000", "0x02000000"),
                                               ("pi3", "none", "none")])
 def test_the_rtg_memory_is_found_where_emu68_sets_it(ask, tree, base, size):
     (step,) = ask(tree, "region=vc4-mem")
@@ -501,7 +502,7 @@ def test_the_rtg_memory_is_found_where_emu68_sets_it(ask, tree, base, size):
 # camera buffer Emu68 builds differ, and the answer is the mapping that asks more of a driver.
 CMA, RTG, UNICAM = "emu68,cma", "emu68,rtg-memory", "emu68,unicam-memory"
 CM4_REGIONS = {CMA: (0x31C00000, 0x00200000, "uncached"), RTG: (0x32000000, 0x02000000, "write-through"), UNICAM: None}
-PI5_REGIONS = {CMA: (0x3BA00000, 0x00400000, "uncached"), RTG: (0x3C000000, 0x02000000, "write-through"), UNICAM: None}
+PI5_REGIONS = {CMA: (0x3AA00000, 0x00400000, "uncached"), RTG: (0x3B000000, 0x02000000, "write-through"), UNICAM: None}
 PI3_REGIONS = {CMA: (0x39200000, 0x00200000, "uncached"), RTG: (0x39600000, 0x01000000, "write-through")}
 
 

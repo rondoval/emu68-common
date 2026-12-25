@@ -50,6 +50,15 @@ Changes since 2.10.0.
 
 ## New APIs
 
+- **`dma_mem.h`: `dma_mem_find_window()` and `dma_mem_limit()`** keep of Emu68's RAM what one
+  device reaches, before its DMA pool is made. The pool then gives only such memory, and
+  `dma_addr_reachable()` says no to the rest, which the driver copies through a bounce buffer.
+- **`devtree.h`: `DT_DMA_WINDOW_ALL`**, the initial value of a `struct dt_dma_window` for a
+  question that an older library may leave unanswered.
+- **The test library has what a driver with DMA needs** (`logic_dma_exec()`, see
+  `testing/README.md`): the Exec functions under the DMA pools, a `Wait()` in which a model of
+  the device works, and a check of every cache operation's address. The fake Exec also has
+  semaphores.
 - **`devtree.h`: `DT_GetClock()`** finds the clock of the machine: the 1 MHz system timer
   of a Pi, on every Emu68, the Pi 5's beta included, or the HPET of a PC. The HPET has
   been tested on the build host only, and needs an Emu68 that sets `guest-ranges`.

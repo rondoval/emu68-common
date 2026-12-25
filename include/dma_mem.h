@@ -48,6 +48,59 @@ struct dma_mem_ctx
  * driver init, before dma_pool_create()/dma_addr_reachable(). */
 void dma_mem_init(struct dma_mem_ctx *ctx, struct ExecBase *SysBase);
 
+struct dt_dma_window; /* devtree.h */
+
+/*
+ * What one device reaches of that RAM.  dma_mem_init() finds all the Pi's RAM that
+ * Exec has, the same for every device.  But a bus may show a device only a part of it,
+ * and at other addresses than the 68k's, and a device may have fewer address bits than
+ * its bus.  That part is the device's window (struct dt_dma_window: a range of 68k
+ * addresses, and the offset that makes bus addresses of them).  A driver
+ *
+ *   1. finds the RAM: dma_mem_init();
+ *   2. asks for the window.  Who knows it depends on where the device is, see below;
+ *   3. drops the RAM outside the window: dma_mem_limit().  From there on the pool gives,
+ *      and dma_addr_reachable() accepts, only RAM the device reaches.
+ *
+ * A device with a node of its own in the device tree, as those of the SoC have.  Its
+ * window is in the tree, and is looked up for the RAM that step 1 found:
+ *
+ *     dma_mem_init(&ctrl->dma_ctx, SysBase);
+ *     if (!dma_mem_find_window(&ctrl->dma_ctx, DeviceTreeBase, key, DMA_BUS_32BIT, &window) ||
+ *         !dma_mem_limit(&ctrl->dma_ctx, &window, DMA_BUS_32BIT))
+ *         return FALSE;
+ *
+ * A device on PCIe has no node.  pcie.library knows the window, that of its bridge; one
+ * too old for these tags leaves @window as it is:
+ *
+ *     struct dt_dma_window window = DT_DMA_WINDOW_ALL;
+ *     GetBoardAttrs(board, PRM_DMAOffset, (ULONG)&window.offset,
+ *                   PRM_DMAWindow, (ULONG)&window.start, TAG_DONE);
+ *     dma_mem_init(&ctrl->dma_ctx, SysBase);
+ *     if (!dma_mem_limit(&ctrl->dma_ctx, &window, DMA_BUS_64BIT))
+ *         return FALSE;
+ *
+ * Then, for both:
+ *
+ *     ctrl->dma_offset = window.offset;      what to add to every address the device gets
+ *     ctrl->dmaPool = dma_pool_create(&ctrl->dma_ctx);
+ */
+
+/* The highest bus address of a device whose addresses have 32 or 64 bits. */
+#define DMA_BUS_32BIT ((bus_addr_t)0xFFFFFFFFu)
+#define DMA_BUS_64BIT (~(bus_addr_t)0)
+
+/* Find the window through which the device of node @key reaches RAM: that of the
+ * first block in @ctx it reaches whole, at bus addresses up to @highest.  One offset
+ * has to hold for all a driver uses, so other windows do not count.  FALSE, @window
+ * undefined, if there is none.  Does not change @ctx. */
+BOOL dma_mem_find_window(const struct dma_mem_ctx *ctx, APTR DeviceTreeBase, APTR key, bus_addr_t highest,
+						 struct dt_dma_window *window);
+
+/* Forget the blocks of RAM that do not lie whole in @window, at bus addresses up to
+ * @highest.  Before the first allocation from a pool over @ctx.  FALSE if none is left. */
+BOOL dma_mem_limit(struct dma_mem_ctx *ctx, const struct dt_dma_window *window, bus_addr_t highest);
+
 /* TRUE iff [addr, addr+len) lies entirely within Emu68 (DMA-reachable) RAM.
  * Returns FALSE if @ctx is NULL or found no regions (fail safe -> caller bounces).
  */

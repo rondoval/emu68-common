@@ -155,7 +155,57 @@ void dma_mem_init(struct dma_mem_ctx *ctx, struct ExecBase *SysBase)
 	KprintfT("[dma_mem] %lu Emu68 RAM header(s) usable for DMA\n", (ULONG)ctx->count);
 }
 
-/* dma_addr_reachable() is now a static inline in dma_mem.h (per-I/O hot path). */
+/**
+ * dma_window_covers() - Tell whether a device reaches a whole block of RAM.
+ * @window: the window it reaches RAM through.
+ * @region: the block.
+ * @highest: the highest bus address the device can use.
+ *
+ * The sums may wrap, as an offset may stand for a negative distance.  A block
+ * whose first byte then has a higher bus address than its last is in two pieces.
+ *
+ * Return: TRUE if it does.
+ */
+static BOOL dma_window_covers(const struct dt_dma_window *window, const struct dma_mem_region *region, bus_addr_t highest)
+{
+	const bus_addr_t first = region->start + window->offset;
+	const bus_addr_t last = region->end - 1u + window->offset;
+
+	return region->start >= window->start && region->end <= window->end && first <= last && last <= highest;
+}
+
+BOOL dma_mem_find_window(const struct dma_mem_ctx *ctx, APTR DeviceTreeBase, APTR key, bus_addr_t highest,
+						 struct dt_dma_window *window)
+{
+	for (u32 i = 0; i < ctx->count; i++)
+	{
+		const struct dma_mem_region *region = &ctx->regions[i];
+
+		if (DT_GetDmaWindow(DeviceTreeBase, key, region->start, region->end - region->start, window) &&
+			dma_window_covers(window, region, highest))
+			return TRUE;
+	}
+	Kprintf("[dma_mem] the device reaches none of the RAM\n");
+	return FALSE;
+}
+
+BOOL dma_mem_limit(struct dma_mem_ctx *ctx, const struct dt_dma_window *window, bus_addr_t highest)
+{
+	u32 kept = 0;
+
+	for (u32 i = 0; i < ctx->count; i++)
+	{
+		if (dma_window_covers(window, &ctx->regions[i], highest))
+			ctx->regions[kept++] = ctx->regions[i];
+		else
+			Kprintf("[dma_mem] RAM %08lx..%08lx is out of the device's reach\n", ctx->regions[i].start,
+					ctx->regions[i].end - 1);
+	}
+	ctx->count = kept;
+	return kept != 0;
+}
+
+/* dma_addr_reachable() is a static inline in dma_mem.h (per-I/O hot path). */
 
 /* --- Region pool ------------------------------------------------------------- */
 

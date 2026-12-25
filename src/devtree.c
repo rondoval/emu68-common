@@ -562,6 +562,8 @@ BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt
 	}
 	if (!dt_to_bus(DeviceTreeBase, bus, &span))
 		return FALSE;
+	if (len > span.above) /* past 4 GiB, where no record need be in the way */
+		return FALSE;
 
 	window->start = addr - (u32)span.below;
 	window->end = addr + (u32)span.above;

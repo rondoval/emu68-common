@@ -70,6 +70,11 @@
 		/* The Linux kernel's own pool, and its label below */
 		/delete-node/ linux,cma;
 
+		/* The firmware's own: not memory the 68k sees at these addresses. Their labels are below. */
+		/delete-node/ atf@0;
+		/delete-node/ nvram@0;
+		/delete-node/ nvram@1;
+
 		cma@3aa00000 {
 			compatible = "emu68,cma", "shared-dma-pool";
 			reg = <0x0 0x3aa00000  0x0 0x00400000>;
@@ -84,7 +89,14 @@
 		};
 	};
 
+	aliases {
+		/delete-property/ blconfig;
+		/delete-property/ blpubkey;
+	};
+
 	__symbols__ {
 		/delete-property/ cma;
+		/delete-property/ blconfig;
+		/delete-property/ blpubkey;
 	};
 };

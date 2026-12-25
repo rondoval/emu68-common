@@ -162,6 +162,26 @@
 		};
 	};
 
+	/* Empty properties all the way up: only the 68k's own address space ends the reach. */
+	open {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dma-ranges;
+
+		device { };
+	};
+
+	/* Without #size-cells: a size is one cell, in "reg" and in "ranges". */
+	sizeless {
+		#address-cells = <1>;
+		ranges = <0x00000000  0x0 0xd0000000  0x1000>, <0x00001000  0x0 0xd0100000  0x1000>;
+
+		device@0 {
+			reg = <0x00000000 0x10>, <0x00001000 0x10>;
+		};
+	};
+
 	/* The end of the 32-bit space, and past it. */
 	top {
 		#address-cells = <1>;

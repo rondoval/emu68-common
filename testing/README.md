@@ -37,6 +37,7 @@ another's tree.
 | `build.py` | `BuildInfo`: a component's flavour from the stack build's `CMakeCache.txt` |
 | `vamos.py` | logic programs: found in the build dir, checked against their sources, run under vamos |
 | `trees.py` | device trees compiled with `dtc` for a logic program |
+| `devices.py` | what the device tree contract says of the devices in the boards' trees, for every suite that asks them |
 | `gates.py` | kernel-doc and complexity over the files a suite calls its own; complexity at most 10, an allow-list entry 15, unless the suite sets its own limits |
 | `trace.py` | traceability: a suite's items, the tests that cover them, known gaps with their reasons, `TRACEABILITY.md` |
 
@@ -150,7 +151,7 @@ Ubuntu: `device-tree-compiler`).
 LogicDevtree runs the device tree helpers (`include/devtree.h`) over the trees in `tests/trees/`. Its
 tests state the device tree contract (`docs/devicetree-contract.md` in the stack), never what a
 helper happens to answer; a gap is a failing test. The devices, and what the contract says of each
-on each tree, are in `DEVICES` of `tests/logic/test_devtree.py`.
+on each tree, are in `testing/emu68test/devices.py`, which the suite of `devicetree.resource` takes too.
 
 | Tree | What it is |
 |---|---|

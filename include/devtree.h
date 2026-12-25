@@ -113,6 +113,9 @@ struct dt_dma_window
 	u64 offset; /* what the device adds to a 68k address */
 };
 
+/* The initial value for a question nobody may answer: all of the 68k's memory, at its own addresses. */
+#define DT_DMA_WINDOW_ALL { .start = 0, .end = 0xFFFFFFFFu, .offset = 0 }
+
 /*
  * How a device (node @key) reaches the 68k memory [addr, addr + len): through the
  * "dma-ranges" of every bus from the root down to the node, starting with the

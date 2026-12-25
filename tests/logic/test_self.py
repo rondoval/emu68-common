@@ -73,6 +73,16 @@ def test_forbid_and_permit_count_their_nesting(run):
         ["1", "2", "1", "0"]
 
 
+def test_semaphores_count_their_nesting(run):
+    assert [step["semaphores"] for step in run("semaphore=on", "semaphore=on", "semaphore=off", "semaphore=off").steps()] \
+        == ["1", "2", "1", "0"]
+
+
+def test_a_named_semaphore_is_found_until_it_is_removed(run):
+    taken, refused, _, granted = run("claim=0,1", "claim=1,1", "claim=0,0", "claim=1,1").steps()
+    assert [step["claimed"] for step in (taken, refused, granted)] == ["yes", "no", "yes"]
+
+
 def test_the_fake_utility_library_searches_a_tag_list(run):
     found, missing = run("tag=2", "tag=7").steps()
     assert (found["data"], missing["data"]) == ("22", "99")

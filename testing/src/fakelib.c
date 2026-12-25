@@ -9,6 +9,7 @@
 #include <exec/libraries.h>
 #include <exec/memory.h>
 
+#include <stdarg.h>
 #include <stdlib.h>
 
 #include <emu68test/kv.h>
@@ -36,6 +37,35 @@ struct FakeLibrary
 static struct FakeLibrary fakes[FAKE_LIBRARIES_MAX];
 static ULONG fakeCount;
 
+/*
+ * emu68-common's helpers (devtree.h, dma_mem.h) say on the debug port what goes wrong, and
+ * nothing answers there under vamos. These two take the place of the library's printer in every
+ * program with a fake base. Its header declares them only for a build that prints.
+ */
+void debug_vprintf(const char *fmt, va_list args);
+void PrintPistorm(const char *fmt, ...);
+
+/**
+ * debug_vprintf() - Print nothing.
+ * @fmt: the format.
+ * @args: its arguments.
+ */
+void debug_vprintf(const char *fmt, va_list args)
+{
+    (void)fmt;
+    (void)args;
+}
+
+/**
+ * PrintPistorm() - Print nothing.
+ * @fmt: the format.
+ * @...: its arguments.
+ */
+void PrintPistorm(const char *fmt, ...)
+{
+    (void)fmt;
+}
+
 /**
  * unexpected_call() - A slot that no stub models was called: name it and end the run.
  *
@@ -56,6 +86,23 @@ static void unexpected_call(void)
     }
     kv_environment("an unexpected call from 0x%lx", (unsigned long)entry);
     exit(kv_end(KV_RC_ENVIRONMENT));
+}
+
+/**
+ * fake_library_model() - Have a fake library's functions jump to their stubs.
+ * @base: the library, of fake_library_create().
+ * @functions: the modelled functions; one that has a stub already gets the new one.
+ * @count: how many there are.
+ */
+void fake_library_model(struct Library *base, const struct FakeFunction *functions, ULONG count)
+{
+    for (ULONG index = 0; index < count; index++)
+    {
+        struct FakeEntry *entry = (struct FakeEntry *)((UBYTE *)base + functions[index].lvo);
+        entry->opcode = OPCODE_JMP_ABSOLUTE;
+        entry->target = functions[index].code;
+    }
+    CacheClearU();
 }
 
 /**
@@ -85,17 +132,11 @@ struct Library *fake_library_create(const char *name, ULONG slots, ULONG baseSiz
         table[slot].opcode = OPCODE_JSR_ABSOLUTE;
         table[slot].target = (APTR)unexpected_call;
     }
-    for (ULONG index = 0; index < count; index++)
-    {
-        struct FakeEntry *entry = (struct FakeEntry *)((UBYTE *)base + functions[index].lvo);
-        entry->opcode = OPCODE_JMP_ABSOLUTE;
-        entry->target = functions[index].code;
-    }
     if (image != NULL)
         CopyMem((APTR)image, base, baseSize);
     base->lib_NegSize = (UWORD)(slots * sizeof(struct FakeEntry));
     base->lib_PosSize = (UWORD)baseSize;
-    CacheClearU();
+    fake_library_model(base, functions, count);
 
     fakes[fakeCount].name = name;
     fakes[fakeCount].table = table;

@@ -19,3 +19,10 @@ emu68_logic_program(LogicFeatures
     SOURCES features.c
     OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes
             -UDEBUG_SINK -UPROFILE -UDEBUG -UTRACE)
+
+# LogicDmaMem: what a device reaches of the RAM (dma_mem.h), over a blob and a made-up memory list.
+# dma_mem.c and devtree.c are built into it with the debug printers off, as for LogicDevtree.
+emu68_logic_program(LogicDmaMem
+    SOURCES dmamem.c ${PROJECT_SOURCE_DIR}/src/dma_mem.c ${PROJECT_SOURCE_DIR}/src/devtree.c
+    OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes
+            -UDEBUG_SINK -UPROFILE -UDEBUG -UTRACE)

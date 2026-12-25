@@ -17,7 +17,7 @@ set(EMU68_TESTING_WARNINGS -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow
     -Wstrict-prototypes)
 
 add_library(kv STATIC src/kv.c)
-add_library(logic STATIC src/fakelib.c src/fakeexec.c src/fakedt.c src/steps.c)
+add_library(logic STATIC src/fakelib.c src/fakeexec.c src/fakedma.c src/fakedt.c src/steps.c)
 foreach(library kv logic)
     target_compile_options(${library} PRIVATE -O2 ${EMU68_TESTING_WARNINGS})
     target_include_directories(${library} PUBLIC

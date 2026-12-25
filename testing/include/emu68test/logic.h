@@ -10,7 +10,8 @@
  * on to the real exec, and any other call ends the run with fail=<the library
  * and LVO>. Signal(), PutMsg() and ReplyMsg() are recorded, and the program
  * records what its own stand-ins see (logic_record()). Code that reads the
- * device tree gets a devicetree.resource that serves a blob (fakedt.c).
+ * device tree gets a devicetree.resource that serves a blob (fakedt.c), and
+ * a driver whose device does DMA the functions it needs for that (fakedma.c).
  *
  * A program takes its steps from the command line (steps.c): each argument
  * is name[=operands], made by the program's function for the name, and
@@ -24,6 +25,7 @@
 struct Library;
 struct ExecBase;
 struct Message;
+struct MemHeader;
 
 /* What a recorded call was. A program's own kinds start at LOGIC_CALL_PROGRAM. */
 enum LogicCallKind : UBYTE
@@ -57,6 +59,7 @@ struct FakeFunction
 
 struct Library *fake_library_create(const char *name, ULONG slots, ULONG baseSize, const void *image,
                                     const struct FakeFunction *functions, ULONG count);
+void fake_library_model(struct Library *base, const struct FakeFunction *functions, ULONG count);
 
 /* The fake bases, built at the first call; logic_forbids() is the Forbid()
  * and Disable() nesting now, 0 when the code under test left them balanced. */
@@ -66,10 +69,27 @@ struct Library *logic_devicetree(const void *blob, ULONG size); /* NULL when @bl
 struct Library *logic_devicetree_file(const char *name);            /* the same, the blob from a file */
 void logic_resource(const char *name, APTR base); /* what OpenResource() finds; logic_devicetree() calls it */
 LONG logic_forbids(void);
+LONG logic_semaphores(void); /* the ObtainSemaphore() nesting now, over all semaphores */
 /* The next @count allocations the code under test asks the fake exec for fail. */
 void logic_fail_allocations(ULONG count);
 /* The oldest message PutMsg() posted and nobody took yet, or NULL. */
 struct Message *logic_port_take(void);
+
+/*
+ * For a driver whose device reads and writes RAM by itself (fakedma.c): what
+ * emu68-common's DMA pools are made of, a Wait() in which the program's model
+ * of the device works, and a check of every cache operation's address.
+ */
+struct LogicDevice
+{
+    void (*work)(void);                       /* called in each Wait() */
+    BOOL (*reaches)(ULONG start, ULONG bytes); /* whether the device reaches this RAM */
+};
+
+void logic_dma_exec(const struct LogicDevice *device);
+void logic_ram_block(struct MemHeader *header, ULONG bytes); /* a block for the pools; 0 bytes: one that is full */
+ULONG logic_dma_held(void);                                  /* what the driver holds of its pools now, in bytes */
+ULONG logic_cache_strays(void);                              /* cache operations on RAM the device does not reach */
 
 #define LOGIC_KEY_TEXT 64u   /* room for a key such as step.12.call.3.value */
 #define LOGIC_VALUE_TEXT 200u /* room for a call's value as text */

@@ -11,6 +11,7 @@
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <exec/ports.h>
+#include <exec/semaphores.h>
 #include <utility/hooks.h>
 #include <utility/tagitem.h>
 
@@ -38,6 +39,12 @@ enum ExecLvo : LONG
     LVO_PUT_MSG = -366,
     LVO_REPLY_MSG = -378,
     LVO_OPEN_RESOURCE = -498,
+    LVO_INIT_SEMAPHORE = -558,
+    LVO_OBTAIN_SEMAPHORE = -564,
+    LVO_RELEASE_SEMAPHORE = -570,
+    LVO_FIND_SEMAPHORE = -594,
+    LVO_ADD_SEMAPHORE = -600,
+    LVO_REM_SEMAPHORE = -606,
     LVO_COPY_MEM = -624,
     LVO_COPY_MEM_QUICK = -630,
     LVO_ALLOC_VEC = -684,
@@ -69,6 +76,8 @@ static struct Message *posted[LOGIC_CALLS_MAX]; /* what PutMsg() posted, oldest 
 static ULONG postedFirst;
 static ULONG postedCount;
 static LONG forbids;
+static LONG semaphores; /* ObtainSemaphore() calls not released yet */
+static struct MinList namedSemaphores; /* of AddSemaphore(); not the real exec's */
 static const char *resourceName; /* the resource OpenResource() finds, NULL without one */
 static APTR resource;
 static ULONG failingAllocations;
@@ -423,6 +432,78 @@ static APTR stub_open_resource(const char *name asm("a1"))
     return resourceName != NULL && strcmp(name, resourceName) == 0 ? resource : NULL;
 }
 
+/**
+ * stub_init_semaphore() - InitSemaphore(): a free one.
+ * @semaphore: the semaphore.
+ */
+static void stub_init_semaphore(struct SignalSemaphore *semaphore asm("a0"))
+{
+    semaphore->ss_NestCount = 0;
+}
+
+/**
+ * stub_obtain_semaphore() - ObtainSemaphore(): there is one task, so it never waits.
+ * @semaphore: the semaphore.
+ */
+static void stub_obtain_semaphore(struct SignalSemaphore *semaphore asm("a0"))
+{
+    semaphore->ss_NestCount++;
+    semaphores++;
+}
+
+/**
+ * stub_release_semaphore() - ReleaseSemaphore().
+ * @semaphore: the semaphore.
+ */
+static void stub_release_semaphore(struct SignalSemaphore *semaphore asm("a0"))
+{
+    semaphore->ss_NestCount--;
+    semaphores--;
+}
+
+/**
+ * stub_find_semaphore() - FindSemaphore(), among the ones the code under test added.
+ * @name: the name.
+ *
+ * Return: the semaphore, or NULL.
+ */
+static struct SignalSemaphore *stub_find_semaphore(const char *name asm("a1"))
+{
+    for (struct Node *node = (struct Node *)namedSemaphores.mlh_Head; node->ln_Succ != NULL; node = node->ln_Succ)
+        if (strcmp(node->ln_Name, name) == 0)
+            return (struct SignalSemaphore *)node;
+    return NULL;
+}
+
+/**
+ * stub_add_semaphore() - AddSemaphore(): a free one, which FindSemaphore() finds.
+ * @semaphore: the semaphore.
+ */
+static void stub_add_semaphore(struct SignalSemaphore *semaphore asm("a1"))
+{
+    stub_init_semaphore(semaphore);
+    stub_add_tail(&namedSemaphores, (struct MinNode *)semaphore);
+}
+
+/**
+ * stub_rem_semaphore() - RemSemaphore().
+ * @semaphore: the semaphore.
+ */
+static void stub_rem_semaphore(struct SignalSemaphore *semaphore asm("a1"))
+{
+    stub_remove((struct MinNode *)semaphore);
+}
+
+/**
+ * logic_semaphores() - The ObtainSemaphore() nesting the code under test left.
+ *
+ * Return: 0 when each was released.
+ */
+LONG logic_semaphores(void)
+{
+    return semaphores;
+}
+
 /* The CPU's caches are vamos's: nothing to push, the whole length is contiguous. */
 /**
  * stub_cache_pre_dma() - CachePreDMA(): vamos has no caches to push.
@@ -470,6 +551,12 @@ static const struct FakeFunction execFunctions[] = {
     {LVO_PUT_MSG, (APTR)stub_put_msg},
     {LVO_REPLY_MSG, (APTR)stub_reply_msg},
     {LVO_OPEN_RESOURCE, (APTR)stub_open_resource},
+    {LVO_INIT_SEMAPHORE, (APTR)stub_init_semaphore},
+    {LVO_OBTAIN_SEMAPHORE, (APTR)stub_obtain_semaphore},
+    {LVO_RELEASE_SEMAPHORE, (APTR)stub_release_semaphore},
+    {LVO_FIND_SEMAPHORE, (APTR)stub_find_semaphore},
+    {LVO_ADD_SEMAPHORE, (APTR)stub_add_semaphore},
+    {LVO_REM_SEMAPHORE, (APTR)stub_rem_semaphore},
     {LVO_COPY_MEM, (APTR)stub_copy_mem},
     {LVO_COPY_MEM_QUICK, (APTR)stub_copy_mem},
     {LVO_ALLOC_VEC, (APTR)stub_alloc_vec},
@@ -576,9 +663,11 @@ static const struct FakeFunction utilityFunctions[] = {
 struct ExecBase *logic_exec(void)
 {
     static struct ExecBase *fake;
-    if (fake == NULL)
-        fake = (struct ExecBase *)fake_library_create("exec.library", EXEC_SLOTS, sizeof(struct ExecBase), SysBase,
-                                                      execFunctions, sizeof(execFunctions) / sizeof(execFunctions[0]));
+    if (fake != NULL)
+        return fake;
+    stub_new_min_list(&namedSemaphores);
+    fake = (struct ExecBase *)fake_library_create("exec.library", EXEC_SLOTS, sizeof(struct ExecBase), SysBase,
+                                                  execFunctions, sizeof(execFunctions) / sizeof(execFunctions[0]));
     return fake;
 }
 

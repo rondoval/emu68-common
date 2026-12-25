@@ -20,7 +20,6 @@
 #include <exec/libraries.h>
 #include <exec/memory.h>
 
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -352,35 +351,6 @@ static const struct FakeFunction treeFunctions[] = {
     {LVO_GET_PARENT, (APTR)stub_get_parent},
     {LVO_GET_KEY_NAME, (APTR)stub_get_key_name},
 };
-
-/*
- * The library's helpers over the tree (devtree.h) say on the debug port what they do not find,
- * and nothing answers there under vamos. These two, linked with the served tree, take the place
- * of the library's printer. Its header declares them only for a build that prints.
- */
-void debug_vprintf(const char *fmt, va_list args);
-void PrintPistorm(const char *fmt, ...);
-
-/**
- * debug_vprintf() - Print nothing.
- * @fmt: the format.
- * @args: its arguments.
- */
-void debug_vprintf(const char *fmt, va_list args)
-{
-    (void)fmt;
-    (void)args;
-}
-
-/**
- * PrintPistorm() - Print nothing.
- * @fmt: the format.
- * @...: its arguments.
- */
-void PrintPistorm(const char *fmt, ...)
-{
-    (void)fmt;
-}
 
 /**
  * logic_devicetree() - devicetree.resource serving a blob; a later call changes the blob.

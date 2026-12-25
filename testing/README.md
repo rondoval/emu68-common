@@ -78,6 +78,17 @@ directory with the `<name>.dtb` files, which the test gives the program as a vol
 own can start from an installed one: `/include/ "cm4-guest.dts"`, then only what differs. `dtc` has to be
 installed; without it the tests fail.
 
+## A driver whose device does DMA
+
+`logic_dma_exec()` (`fakedma.c`) adds what such a driver asks of Exec: `Allocate()` and `Deallocate()`,
+which the pools of `dma_mem.h` are made of, and the signals a task waits for its device with. The program
+brings a model of the device: its `work` is called in each `Wait()`, its `reaches` tells which RAM the
+device can address. `logic_ram_block()` makes a block of RAM for the pools, `logic_dma_held()` tells what
+the driver holds of them, so a buffer it forgets shows, and `logic_cache_strays()` counts the cache
+operations on RAM the device does not reach. The model has to find everything by the device's own
+addresses, with an offset the test gives it and the driver: 0 hides every place that forgets the offset.
+nvme.device's `LogicDma` is an example.
+
 ## Starting a suite in a component
 
 1. `tests/conftest.py` says what the suite is and loads the plugin:
@@ -129,7 +140,8 @@ proves first is its business. Two things a suite can add:
 ## Its own tests
 
 `emu68-common/tests/run.sh host`: the package on recorded inputs and a scripted agent
-(`unit/`), LogicSelf, memcheck, prefscheck, bitcheck and LogicDevtree under vamos (`logic/`), and the
+(`unit/`), LogicSelf, memcheck, prefscheck, bitcheck, LogicDevtree, LogicFeatures and
+LogicDmaMem (`include/dma_mem.h`) under vamos (`logic/`), and the
 code gates over the harness's C and the suite's logic programs, and the check for addresses in all of
 emu68-common's sources (`gates/`). No Amiga. It needs the
 stack built once (`scripts/docker-build.sh`), for the programs it runs, and `dtc` (Debian and

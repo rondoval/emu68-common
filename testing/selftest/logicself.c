@@ -15,6 +15,7 @@
  *     signal=<mask>      Signal() through the fake exec
  *     post               PutMsg() of a message, taken back and replied
  *     forbid=on|off      Forbid() or Permit() through the fake exec
+ *     semaphore=on|off   ObtainSemaphore() or ReleaseSemaphore() through the fake exec
  *     tag=<tag>          GetTagData() of the tag from a list holding tags 1 and 2
  *     own=<value>        a call of the program's own kind, recorded
  *     stray              an exec function the fake base does not model (OpenLibrary)
@@ -25,10 +26,13 @@
 #include <proto/utility.h>
 #include <exec/memory.h>
 #include <exec/ports.h>
+#include <exec/semaphores.h>
 #include <utility/tagitem.h>
 
 #include <stdio.h>
 #include <string.h>
+
+#include <hw_claim.h>
 
 #include <emu68test/kv.h>
 #include <emu68test/logic.h>
@@ -55,6 +59,7 @@ struct Self
 {
     struct ExecBase *SysBase;    /* the fake exec */
     struct Library *UtilityBase; /* the fake utility.library */
+    struct SignalSemaphore semaphore; /* of semaphore=on|off */
     ULONG allocated;             /* the last alloc= got memory */
 };
 
@@ -226,6 +231,54 @@ static BOOL step_forbid(void *context, const char *prefix, const char *operands)
 }
 
 /**
+ * step_semaphore() - ObtainSemaphore() or ReleaseSemaphore() through the fake exec.
+ * @context: the program's state.
+ * @prefix: the step's prefix, unused.
+ * @operands: on or off.
+ *
+ * Return: FALSE for another word.
+ */
+static BOOL step_semaphore(void *context, const char *prefix, const char *operands)
+{
+    struct Self *self = context;
+    struct ExecBase *SysBase = self->SysBase;
+    BOOL on;
+
+    (void)prefix;
+    if (!logic_switch(operands, &on))
+        return FALSE;
+    if (on)
+        ObtainSemaphore(&self->semaphore);
+    else
+        ReleaseSemaphore(&self->semaphore);
+    return TRUE;
+}
+
+/**
+ * step_claim() - Take or release one of two claims on the same hardware (hw_claim.h), through the fake exec's
+ * named semaphores.
+ * @context: the program's state, unused.
+ * @prefix: the step's prefix.
+ * @operands: which claim, and 1 to take it or 0 to release it.
+ *
+ * Return: FALSE for operands it does not understand.
+ */
+static BOOL step_claim(void *context, const char *prefix, const char *operands)
+{
+    static struct hw_claim claims[2];
+    ULONG numbers[2];
+
+    (void)context;
+    if (!logic_numbers(operands, numbers, LOGIC_COUNT_OF(numbers)) || numbers[0] >= LOGIC_COUNT_OF(claims))
+        return FALSE;
+    if (numbers[1] == 0)
+        hw_claim_release(logic_exec(), &claims[numbers[0]]);
+    else
+        logic_print_flag(prefix, ".claimed", hw_claim_take(logic_exec(), &claims[numbers[0]], (CONST_STRPTR)"hardware"));
+    return TRUE;
+}
+
+/**
  * step_tag() - GetTagData() through the fake utility.library.
  * @context: the program's state.
  * @prefix: the step's prefix.
@@ -311,6 +364,8 @@ static void print_state(const void *context, const char *prefix)
 
     logic_key(key, prefix, ".forbids");
     kv_num(key, logic_forbids());
+    logic_key(key, prefix, ".semaphores");
+    kv_num(key, logic_semaphores());
     logic_print_flag(prefix, ".allocated", self->allocated != 0);
     logic_print_calls(prefix, name_call);
 }
@@ -318,7 +373,8 @@ static void print_state(const void *context, const char *prefix)
 static const struct LogicStep steps[] = {
     {"facts", step_facts},   {"check", step_check}, {"nomem", step_nomem},   {"alloc", step_alloc},
     {"signal", step_signal}, {"post", step_post},   {"forbid", step_forbid}, {"tag", step_tag},
-    {"own", step_own},       {"stray", step_stray},
+    {"own", step_own},       {"stray", step_stray}, {"semaphore", step_semaphore},
+    {"claim", step_claim},
 };
 
 static const struct LogicProgram program = {"self", steps, LOGIC_COUNT_OF(steps), print_state};
@@ -332,6 +388,9 @@ static const struct LogicProgram program = {"self", steps, LOGIC_COUNT_OF(steps)
  */
 int main(int argc, char **argv)
 {
-    struct Self self = {logic_exec(), logic_utility(), 0};
+    struct Self self = {.SysBase = logic_exec(), .UtilityBase = logic_utility()};
+    struct ExecBase *SysBase = self.SysBase;
+
+    InitSemaphore(&self.semaphore);
     return logic_main(&program, &self, argc, argv);
 }

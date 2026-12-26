@@ -91,6 +91,11 @@ Changes since 2.10.0.
   `gic400.library` takes, or -1 if the controller is no GIC. `DT_GetInterrupt()` is
   the two in one call. Both are meant to go once drivers can hand the resolved
   interrupt to an interrupt library as it is.
+- **`intline.h`** hangs an interrupt server on an interrupt of the device tree, through
+  `interrupt.library` on an Emu68 that carries it and through `gic400.library` on every
+  other: `int_service_open()`, `int_line_resolve()`, `int_line_add_server()`,
+  `int_line_rem_server()`, `int_service_close()`. It is a header alone, and a program
+  that includes it needs the headers of both libraries.
 - **`devtree.h`: `DT_GetMemoryRegion()`** finds a block of RAM that Emu68 keeps back:
   the zone of `cma.resource`, the RTG card's memory or the camera's buffer. It tells
   where the block is, how large, and whether the 68k sees it uncached or

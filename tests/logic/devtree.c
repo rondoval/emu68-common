@@ -27,7 +27,7 @@
  *     value=<property>        whether the property is there, its length and whether it has a value
  *     first                   the name of the first DT_GetProperty()
  *     reg=<index>             DT_GetBaseAddressVirtual()
- *     irq=<index>             DT_GetInterrupt()
+ *     irq=<index>             DT_ResolveInterrupt(), then DT_GetGicNumber(): the GIC's number alone
  *     interrupt=<index>       DT_ResolveInterrupt(), and DT_GetGicNumber() of its answer
  *     pin=<devfn>,<pin>       DT_ResolvePciInterrupt() of the node, a host bridge, and the same
  *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
@@ -627,7 +627,7 @@ static BOOL step_reg(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * step_irq() - Ask for the node's interrupt number.
+ * step_irq() - Ask for the number the GIC has for the node's interrupt.
  * @context: the program's state.
  * @prefix: the step's prefix.
  * @operands: which entry of "interrupts".
@@ -641,7 +641,10 @@ static BOOL step_irq(void *context, const char *prefix, const char *operands)
 
     if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    s32 number = DT_GetInterrupt(tree->DeviceTreeBase, tree->key, index);
+    struct dt_interrupt interrupt;
+    s32 number = -1;
+    if (DT_ResolveInterrupt(tree->DeviceTreeBase, tree->key, index, &interrupt))
+        number = DT_GetGicNumber(tree->DeviceTreeBase, &interrupt);
     print_answer(prefix, ".irq", number >= 0, (ULONG)number);
     return TRUE;
 }

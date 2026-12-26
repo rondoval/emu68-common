@@ -327,20 +327,3 @@ s32 DT_GetGicNumber(APTR DeviceTreeBase, const struct dt_interrupt *interrupt)
 		return -1;
 	}
 }
-
-/**
- * DT_GetInterrupt() - Get the number of a device's interrupt for gic400.library.
- * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @key: the node of the device.
- * @index: the number of the interrupt, from 0.
- *
- * Return: the number, as from DT_GetGicNumber(); -1 also if the node has no such interrupt.
- */
-s32 DT_GetInterrupt(APTR DeviceTreeBase, APTR key, u32 index)
-{
-	struct dt_interrupt interrupt;
-
-	if (!DT_ResolveInterrupt(DeviceTreeBase, key, index, &interrupt))
-		return -1;
-	return DT_GetGicNumber(DeviceTreeBase, &interrupt);
-}

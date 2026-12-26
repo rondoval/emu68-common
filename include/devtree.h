@@ -260,16 +260,13 @@ BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_int
 BOOL DT_ResolvePciInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt);
 
 /*
- * Two calls for the time in which a driver registers with gic400.library, which
- * takes a number and no specifier.  They go when an interrupt library takes a
- * struct dt_interrupt as it is.  Do not add one for another controller.
+ * A call for the time in which gic400.library, which takes a number and no
+ * specifier, serves where there is no interrupt.library: intline.h uses it.  It
+ * goes with that fallback.  Do not add one for another controller.
  *
  * DT_GetGicNumber(): the absolute GIC number (SPI + 32, PPI + 16) of a resolved
  * interrupt; -1 if its controller is no GIC-400.
- * DT_GetInterrupt(): the same for the @index-th interrupt of a node; -1 also if
- * there is none.
  */
 s32 DT_GetGicNumber(APTR DeviceTreeBase, const struct dt_interrupt *interrupt);
-s32 DT_GetInterrupt(APTR DeviceTreeBase, APTR key, u32 index);
 
 #endif // DEV_TREE_H

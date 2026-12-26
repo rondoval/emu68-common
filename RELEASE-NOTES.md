@@ -27,10 +27,10 @@ Changes since 2.10.0.
   ARM's address for a device under any other bus, such as the SD controller. The
   addresses of the devices our drivers use on a Pi 3, Pi 4 and CM4 are the same
   as before.
-- **`DT_GetInterrupt()` answers -1 for an interrupt that does not arrive at a GIC**
-  (`devtree.h`). It used to take any controller for one, and gave a wrong number for
-  the devices in the Pi 5's RP1 and for every device of a Pi 3. The numbers on a
-  Pi 4 and CM4 are the same as before.
+- **`DT_GetInterrupt()` is gone** (`devtree.h`). It took any interrupt controller for
+  a GIC, and gave a wrong number for the devices in the Pi 5's RP1 and for every
+  device of a Pi 3. A driver takes its interrupt with `DT_ResolveInterrupt()` and
+  `intline.h` instead (below).
 - **`dma_addr_reachable()` says no when `dma_mem_init()` found no RAM**
   (`dma_mem.h`). It used to take any address above 2 MiB for reachable, which was
   a guess. The caller now uses a bounce buffer, as it does for other memory that
@@ -88,9 +88,8 @@ Changes since 2.10.0.
   RP1. **`DT_ResolvePciInterrupt()`** does the same for INTA to INTD of a PCI host
   bridge, whose devices have no node.
 - **`devtree.h`: `DT_GetGicNumber()`** converts such an interrupt to the number
-  `gic400.library` takes, or -1 if the controller is no GIC. `DT_GetInterrupt()` is
-  the two in one call. Both are meant to go once drivers can hand the resolved
-  interrupt to an interrupt library as it is.
+  `gic400.library` takes, or -1 if the controller is no GIC. `intline.h` uses it
+  where `gic400.library` serves; it goes together with that fallback.
 - **`intline.h`** hangs an interrupt server on an interrupt of the device tree, through
   `interrupt.library` on an Emu68 that carries it and through `gic400.library` on every
   other: `int_service_open()`, `int_line_resolve()`, `int_line_add_server()`,

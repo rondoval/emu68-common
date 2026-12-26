@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from emu68test.devices import (BRIDGE_WINDOWS, CM4_GIC, CM4_RAM, CM4_VCHIQ, DEVICES, LOOKUPS, PI3_VCHIQ, PROBE, RP1,
-                               SLOT_PINS, VC7, Device, Line, Window)
+from emu68test.devices import (BRIDGE_WINDOWS, CM4_GIC, CM4_GUEST_RAM, CM4_VCHIQ, DEVICES, LOOKUPS, PI3_VCHIQ, PROBE,
+                               RP1, SLOT_PINS, VC7, Device, Line, Window)
 from emu68test.results import RC_ENVIRONMENT
 
 pytestmark = pytest.mark.logic
@@ -120,7 +120,7 @@ def test_the_pins_of_a_pcie_slot(ask, tree, bridge, first, controller):
 def test_a_pci_device_on_the_cm4_reaches_exactly_the_ram(ask):
     """The new form: the bridge's inbound window, PCI address = 68k address (R6), cut by /scb above it (R5)."""
     _, step = ask("cm4-guest", "open=/scb/pcie@7d500000/pci@0,0", f"dma={PROBE}")
-    assert window(step) == CM4_RAM[0]
+    assert window(step) == CM4_GUEST_RAM[0]
 
 
 def test_a_pci_device_on_todays_cm4_tree_reaches_memory_where_the_firmware_put_it(ask):
@@ -139,7 +139,7 @@ def test_the_68k_address_of_a_bridges_window(ask, tree, bridge, inside, address)
 def test_a_window_larger_than_its_record_has_no_address(ask):
     _, whole, over, none, nowhere, no_bus = ask("cm4-guest", "open=/scb", "bus=6,0x3fff000,0x1000", "bus=6,0x3fff000,0x1001",
                                                 "bus=6,0,0", "open=/nothing", "bus=0,0,1")
-    assert [number(step["address"]) for step in (whole, over, none, no_bus)] == [0xFDFFF000, None, None, None]
+    assert [number(step["address"]) for step in (whole, over, none, no_bus)] == [0xFBFFF000, None, None, None]
 
 
 @pytest.mark.parametrize("tree", ["pi3-regions", "pi3-guest"])

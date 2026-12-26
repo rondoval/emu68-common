@@ -55,6 +55,7 @@ class Device:
 # tree in today's form the legacy mode cuts to /memory (8.1), so both forms give the same.
 CM4_SOC = (Window(0x01000000, 0x40000000, 0xC1000000),)     # 1 GiB, seen 0xc0000000 higher
 CM4_RAM = (Window(0x01000000, 0x79800000, 0x01000000),)
+CM4_GUEST_RAM = (Window(0x01000000, 0x78800000, 0x01000000),)     # a newer Emu68, which keeps 16 MiB more for itself
 PI5_RAM = (Window(0x01000000, 0x78000000, 0x01000000),)
 PI5_RP1 = (Window(0x01000000, 0x78000000, 0x10_01000000),)
 PI3_SOC = (Window(0x01000000, 0x3B400000, 0xC1000000),)
@@ -76,9 +77,8 @@ CM4_HEVC = "find=brcm,bcm2711-hevc-dec"         # as rpivid.codec does
 PI5_HEVC = "find=brcm,bcm2712-hevc-dec"
 CM4_XHCI = "find=generic-xhci"
 
-# The same on both forms of the CM4's tree: Emu68 rewrote /soc already.
+# The same on both forms of the CM4's tree: the first window of /soc never moves.
 CM4_BOTH = (
-    Device("gic", "phandle=1", "arm,gic-400", (0xF5841000, 0xF5842000), (25,)),
     Device("vchiq", CM4_VCHIQ, "brcm,bcm2711-vchiq", (0xF200B840,), (66,), CM4_SOC,
            lines(CM4_GIC, (0, 34, 4))),
     Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (65,), CM4_SOC),
@@ -91,6 +91,7 @@ PI5_COMPATIBLE_XHCI = "snps,dwc3"
 DEVICES: dict[str, tuple[Device, ...]] = {
     "cm4": (
         *CM4_BOTH,
+        Device("gic", "phandle=1", "arm,gic-400", (0xF5841000, 0xF5842000), (25,)),
         Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xF7580000,), (189, 190), CM4_RAM),
         Device("xhci", CM4_XHCI, "generic-xhci", (0xF89C0000,), (208,), CM4_RAM),
         Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xF7500000,), (179, 180), CM4_RAM),
@@ -100,11 +101,12 @@ DEVICES: dict[str, tuple[Device, ...]] = {
     ),
     "cm4-guest": (
         *CM4_BOTH,
-        Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xF4D80000,), (189, 190), CM4_RAM),
-        Device("xhci", CM4_XHCI, "generic-xhci", (0xF29C0000,), (208,), CM4_RAM),
-        Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xF4D00000,), (179, 180), CM4_RAM),
-        Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_RAM),
-        Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (0xF2340000,), (158,), CM4_RAM),
+        Device("gic", "phandle=1", "arm,gic-400", (0xFE841000, 0xFE842000), (25,)),
+        Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xFD580000,), (189, 190), CM4_GUEST_RAM),
+        Device("xhci", CM4_XHCI, "generic-xhci", (0xF29C0000,), (208,), CM4_GUEST_RAM),
+        Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xFD500000,), (179, 180), CM4_GUEST_RAM),
+        Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_GUEST_RAM),
+        Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (0xF2340000,), (158,), CM4_GUEST_RAM),
     ),
     # The PI5's beta kernel: no ranges lead to a 68k address, so there is no register address to answer.
     "pi5": (
@@ -169,8 +171,8 @@ SLOT_PINS = [
 
 # From an address on a bus to the 68k's: the tree, the bus, "high,low,length" there, the 68k address.
 BRIDGE_WINDOWS = [
-    ("cm4-guest", "/scb/pcie@7d500000", "0,0xc0000000,0x4000000", 0xFA000000),
-    ("cm4-guest", "/scb", "6,0,0x4000000", 0xFA000000),
+    ("cm4-guest", "/scb/pcie@7d500000", "0,0xc0000000,0x4000000", 0xF8000000),
+    ("cm4-guest", "/scb", "6,0,0x4000000", 0xF8000000),
     ("pi5-guest", "/axi/pcie@1000110000", "0,0xc0000000,0x30000000", 0x80000000),
     ("pi5-guest", "/axi", "0x1b,0,0x30000000", 0x80000000),
     # An old Emu68: the record leads above 4 GiB, and that is how the PCIe module knows (8.1)
@@ -186,7 +188,7 @@ LOOKUPS = [
     ("cm4", "raspberrypi,hevc-dec", {"codec@7eb10000"}, set()),                     # not its first name
     ("cm4", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),                # Linux does not use it (8.1)
     ("pi3", "brcm,bcm2835-system-timer", set(), {"timer@7e003000"}),
-    ("cm4-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),          # "okay", as Emu68 will set it (R8)
+    ("cm4-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),          # "okay": Emu68 sets it (R8)
     ("pi3-guest", "brcm,bcm2835-system-timer", {"timer@7e003000"}, set()),
     ("pi5", "brcm,bcm2835-system-timer", {"timer@7c003000"}, set()),
     ("pi5", "brcm,bcm2712-pcie", {"pcie@1000110000", "pcie@1000120000"}, {"pcie@1000100000"}),

@@ -14,8 +14,8 @@ PROGRAM = "tests/logic/LogicDmaMem"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
 NODE = "/scb/ethernet@7d580000"
 LOW = (0x01000000, 0x31A00000)      # the two blocks of /memory on a CM4
-HIGH = (0x40000000, 0x79800000)
-ALL = (0x01000000, 0x79800000)
+HIGH = (0x40000000, 0x78800000)
+ALL = (0x01000000, 0x78800000)
 RAM = tuple(f"ram={start:#x},{end:#x}" for start, end in (LOW, HIGH))
 
 
@@ -67,13 +67,13 @@ def test_a_cm4_s_device_reaches_all_of_its_ram(look, name, bits):
 
 
 @pytest.mark.parametrize("ranges, bits, expected, kept", [
-    ("0 0x41000000  0 0x01000000  0 0x78800000", 32, (*ALL, 0x40000000), [LOW, HIGH]),
-    ("4 0x01000000  0 0x01000000  0 0x78800000", 64, (*ALL, 0x4_00000000), [LOW, HIGH]),
-    ("4 0x01000000  0 0x01000000  0 0x78800000", 32, None, []),
-    ("0 0x91000000  0 0x01000000  0 0x78800000", 64, (*ALL, 0x90000000), [LOW, HIGH]),
-    ("0 0x91000000  0 0x01000000  0 0x78800000", 32, (*ALL, 0x90000000), [LOW]),
-    ("0 0x40000000  0 0x40000000  0 0x39800000", 32, (*HIGH, 0), [HIGH]),
-    ("0 0x00000000  0 0x40000000  0 0x39800000", 32, (*HIGH, 0xFFFFFFFF_C0000000), [HIGH]),
+    ("0 0x41000000  0 0x01000000  0 0x77800000", 32, (*ALL, 0x40000000), [LOW, HIGH]),
+    ("4 0x01000000  0 0x01000000  0 0x77800000", 64, (*ALL, 0x4_00000000), [LOW, HIGH]),
+    ("4 0x01000000  0 0x01000000  0 0x77800000", 32, None, []),
+    ("0 0x91000000  0 0x01000000  0 0x77800000", 64, (*ALL, 0x90000000), [LOW, HIGH]),
+    ("0 0x91000000  0 0x01000000  0 0x77800000", 32, (*ALL, 0x90000000), [LOW]),
+    ("0 0x40000000  0 0x40000000  0 0x38800000", 32, (*HIGH, 0), [HIGH]),
+    ("0 0x00000000  0 0x40000000  0 0x38800000", 32, (*HIGH, 0xFFFFFFFF_C0000000), [HIGH]),
     ("0 0x01000000  0 0x01000000  0 0x3f000000", 32, (0x01000000, 0x40000000, 0), [LOW]),
     ("0 0x01000000  0 0x01000000  0 0x01000000", 32, None, []),
 ], ids=["moved", "above-32-bits", "above-32-bits-for-a-32-bit-device", "past-32-bits", "past-32-bits-for-a-32-bit-device",
@@ -87,7 +87,7 @@ def test_the_window_and_what_is_left_of_the_ram(look, ranges, bits, expected, ke
 
 def test_the_first_window_whose_ram_the_device_can_address_counts(look):
     """The low block is past 32 bits, the high one is not: a 32-bit device goes on with the high one."""
-    two = "4 0x01000000  0 0x01000000  0 0x3f000000>, <0 0x40000000  0 0x40000000  0 0x39800000"
+    two = "4 0x01000000  0 0x01000000  0 0x3f000000>, <0 0x40000000  0 0x40000000  0 0x38800000"
     narrow, narrow_left = look(tree(two), 32)
     wide, wide_left = look(tree(two), 64)
     assert (window(narrow), blocks(narrow_left)) == ((*HIGH, 0), [HIGH])
@@ -95,7 +95,7 @@ def test_the_first_window_whose_ram_the_device_can_address_counts(look):
 
 
 def test_without_ram_there_is_no_window(look):
-    found, _ = look(tree("0 0x01000000  0 0x01000000  0 0x78800000"), 32, "ram=0x90000000,0x91000000")
+    found, _ = look(tree("0 0x01000000  0 0x01000000  0 0x77800000"), 32, "ram=0x90000000,0x91000000")
     assert window(found) is None
 
 

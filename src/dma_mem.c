@@ -179,11 +179,11 @@ BOOL dma_mem_find_window(const struct dma_mem_ctx *ctx, APTR DeviceTreeBase, APT
 {
 	for (u32 i = 0; i < ctx->count; i++)
 	{
-		const struct dma_mem_region *region = &ctx->regions[i];
-
-		if (DT_GetDmaWindow(DeviceTreeBase, key, region->start, region->end - region->start, window) &&
-			dma_window_covers(window, region, highest))
-			return TRUE;
+		for (u32 index = 0; DT_GetDmaWindow(DeviceTreeBase, key, index, window); index++)
+		{
+			if (dma_window_covers(window, &ctx->regions[i], highest))
+				return TRUE;
+		}
 	}
 	Kprintf("[dma_mem] the device reaches none of the RAM\n");
 	return FALSE;

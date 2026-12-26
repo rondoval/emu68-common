@@ -31,7 +31,7 @@
  *     interrupt=<index>       DT_ResolveInterrupt(), and DT_GetGicNumber() of its answer
  *     pin=<devfn>,<pin>       DT_ResolvePciInterrupt() of the node, a host bridge, and the same
  *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
- *     dma=<address>,<length>  DT_GetDmaWindow() of 68k memory
+ *     dma=<index>             DT_GetDmaWindow(); bus is the DMA address of its start
  *     pin-free=<number>       DT_IsPinFree() of the node, a GPIO controller
  *     channel-free=<number>   DT_IsDmaChannelFree() of the node, a DMA controller
  *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
@@ -709,25 +709,25 @@ static BOOL step_bus(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * step_dma() - Ask how the node's device reaches 68k memory.
+ * step_dma() - Ask for a window of memory that the node's device can access by DMA.
  * @context: the program's state.
  * @prefix: the step's prefix.
- * @operands: the memory's address and length.
+ * @operands: the number of the window.
  *
- * Return: FALSE for operands that are not two numbers.
+ * Return: FALSE for operands that are not one number.
  */
 static BOOL step_dma(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
-    ULONG span[2];
+    ULONG index;
     struct dt_dma_window window = {0};
 
-    if (!logic_numbers(operands, span, LOGIC_COUNT_OF(span)))
+    if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    BOOL reached = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, span[0], span[1], &window);
-    print_wide(prefix, ".bus", reached, span[0] + window.offset);
-    print_answer(prefix, ".start", reached, window.start);
-    print_answer(prefix, ".end", reached, window.end);
+    BOOL found = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, index, &window);
+    print_wide(prefix, ".bus", found, window.start + window.offset);
+    print_answer(prefix, ".start", found, window.start);
+    print_answer(prefix, ".end", found, window.end);
     return TRUE;
 }
 

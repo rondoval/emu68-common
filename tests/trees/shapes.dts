@@ -159,6 +159,16 @@
 				      <0x02000000 0x0 0x00000100  0x0 0x00000100>,
 				      <0x03000000 0x0 0x00000100  0x0 0x00000100>;
 			};
+
+			/* The same PCI address in I/O space, where the 68k's memory is not, and in memory space. */
+			bus {
+				#address-cells = <1>;
+				#size-cells = <1>;
+				dma-ranges = <0x00000000  0x01000000 0x8 0x01000000  0x00100000>,
+				             <0x50000000  0x02000000 0x8 0x01000000  0x00100000>;
+
+				device { };
+			};
 		};
 	};
 
@@ -170,6 +180,47 @@
 		dma-ranges;
 
 		device { };
+	};
+
+	/* Two records with an offset each. The first record leads above 4 GiB, where the 68k has no memory. */
+	split {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		dma-ranges = <0x00000000  0x1 0x00000000  0x10000000>,
+		             <0x40000000  0x0 0x01000000  0x01000000>,
+		             <0x80000000  0x0 0x10000000  0x02000000>;
+
+		device { };
+
+		/* The first record has the end of the one range and the start of the other, the second a later part of
+		 * that. The last one lies between the two ranges. */
+		again {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			dma-ranges = <0x00000000  0x40800000  0x40000000>,
+			             <0xc0000000  0x81000000  0x00800000>,
+			             <0xd0000000  0x50000000  0x01000000>;
+
+			device { };
+		};
+
+		/* The same ranges, at the same addresses. */
+		same {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			dma-ranges;
+
+			device { };
+		};
+
+		/* No range of the bus above is within its record. */
+		none {
+			#address-cells = <1>;
+			#size-cells = <1>;
+			dma-ranges = <0x00000000  0x50000000  0x01000000>;
+
+			device { };
+		};
 	};
 
 	/* Without #size-cells: a size is one cell, in "reg" and in "ranges". */
@@ -336,6 +387,17 @@
 				reg = <0x9000 0 0  0 0>;
 				interrupts = <3>;
 			};
+		};
+
+		/* Its root bus has the number 4, and the mask keeps the bus. The first entry is for bus 0. */
+		pci@9000 {
+			#address-cells = <3>;
+			#size-cells = <2>;
+			#interrupt-cells = <1>;
+			bus-range = <4 7>;
+			interrupt-map-mask = <0xffff00 0 0 7>;
+			interrupt-map = <0x00800 0 0 1  &gic 0 20 1>,
+			                <0x40800 0 0 1  &gic 0 21 1>;
 		};
 	};
 };

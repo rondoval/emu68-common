@@ -16,14 +16,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-PROBE = "0x01000000,0x1000"     # 68k memory every device with DMA reaches: the first page of /memory
 RP1 = "/axi/pcie@1000120000/rp1"
 VC7 = "/soc@107c000000"
 
 
 @dataclass(frozen=True)
 class Window:
-    """The 68k memory a device reaches, [start, end), and the address it uses for the page at PROBE."""
+    """A range of 68k memory a device reaches, [start, end), and the address it uses for the start."""
 
     start: int
     end: int
@@ -47,7 +46,7 @@ class Device:
     compatible: str
     reg: tuple[int | None, ...]     # one per "reg" record asked for
     irq: tuple[int | None, ...] = ()    # GIC numbers, one per "interrupts" entry asked for
-    dma: tuple[Window | None, ...] = ()     # one, for a device whose DMA a driver of ours sets up
+    dma: tuple[Window | None, ...] = ()     # all of them, for a device whose DMA a driver of ours sets up
     lines: tuple[Line, ...] = ()        # as irq, for whatever controller: asked where that is no GIC, and of one that is
 
 
@@ -57,10 +56,11 @@ CM4_SOC = (Window(0x01000000, 0x40000000, 0xC1000000),)     # 1 GiB, seen 0xc000
 CM4_RAM = (Window(0x01000000, 0x79800000, 0x01000000),)
 CM4_GUEST_RAM = (Window(0x01000000, 0x78800000, 0x01000000),)     # a newer Emu68, which keeps 16 MiB more for itself
 PI5_RAM = (Window(0x01000000, 0x78000000, 0x01000000),)
-PI5_RP1 = (Window(0x01000000, 0x78000000, 0x10_01000000),)
+PI5_RP1 = (Window(0x01000000, 0x78000000, 0x10_01000000),   # the RP1's bus has the RAM at two addresses
+           Window(0x01000000, 0x78000000, 0x01000000))
 PI3_SOC = (Window(0x01000000, 0x3B400000, 0xC1000000),)
 PI3_GUEST_SOC = (Window(0x01000000, 0x3A600000, 0xC1000000),)     # to the end of the last region, above /memory
-UNREACHED = (None,)
+UNREACHED = (None,)     # asked, and there is none
 
 
 def lines(controller: str, *specifiers: tuple[int, ...]) -> tuple[Line, ...]:

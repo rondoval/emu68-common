@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from emu68test.devices import (BRIDGE_WINDOWS, CM4_GIC, CM4_GUEST_RAM, CM4_VCHIQ, DEVICES, LOOKUPS, PI3_VCHIQ, PROBE,
-                               RP1, SLOT_PINS, VC7, Device, Line, Window)
+from emu68test.devices import (BRIDGE_WINDOWS, CM4_GIC, CM4_GUEST_RAM, DEVICES, LOOKUPS, PI3_VCHIQ, RP1, SLOT_PINS,
+                               UNREACHED, VC7, Device, Line, Window)
 from emu68test.results import RC_ENVIRONMENT
 
 pytestmark = pytest.mark.logic
@@ -28,6 +28,7 @@ MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow",     # for one qu
            "hpet", "hpet-both", "hpet-off", "hpet-today")
 
 FACTS = ("compatible", "reg", "irq", "lines", "dma")
+MOST_WINDOWS = 4        # more than any device of the trees has
 
 
 def cases() -> list:
@@ -75,6 +76,15 @@ def window(step: dict[str, str]) -> Window | None:
     return Window(number(step["start"]), number(step["end"]), number(step["bus"]))
 
 
+def windows(ask, tree: str, node: str) -> tuple[Window, ...]:
+    """All windows of the device a step chooses. The numbers after the last one have none either."""
+    _, *steps = ask(tree, node, *(f"dma={index}" for index in range(MOST_WINDOWS)), "dma=0xffffffff")
+    found = [window(step) for step in steps]
+    count = found.index(None)
+    assert found[count:] == [None] * (len(found) - count)
+    return tuple(found[:count])
+
+
 def line(step: dict[str, str]) -> Line | None:
     """What an interrupt= or pin= step printed."""
     if step["controller"] == "none":
@@ -88,14 +98,13 @@ def _asked(ask, tree: str, device: Device) -> dict[str, object]:
     found, compatible, *rest = ask(tree, device.find, f"compatible={device.compatible}",
                                    *(f"reg={index}" for index in range(regs)),
                                    *(f"irq={index}" for index in range(irqs)),
-                                   *(f"interrupt={index}" for index in range(wires)),
-                                   *(f"dma={PROBE}" for _ in device.dma))
-    numbers, wired, reached = rest[regs:], rest[regs + irqs:], rest[regs + irqs + wires:]
+                                   *(f"interrupt={index}" for index in range(wires)))
+    numbers, wired = rest[regs:], rest[regs + irqs:]
     return {"node": found["node"], "compatible": compatible["compatible"],
             "reg": tuple(number(step["reg"]) for step in rest[:regs]),
             "irq": tuple(number(step["irq"]) for step in numbers[:irqs]),
             "lines": tuple(line(step) for step in wired[:wires]),
-            "dma": tuple(window(step) for step in reached)}
+            "dma": (windows(ask, tree, device.find) or UNREACHED) if device.dma else ()}
 
 
 # "device" is the harness's name for a real Amiga, so the one asked about is the subject.
@@ -119,14 +128,12 @@ def test_the_pins_of_a_pcie_slot(ask, tree, bridge, first, controller):
 
 def test_a_pci_device_on_the_cm4_reaches_exactly_the_ram(ask):
     """The new form: the bridge's inbound window, PCI address = 68k address (R6), cut by /scb above it (R5)."""
-    _, step = ask("cm4-guest", "open=/scb/pcie@7d500000/pci@0,0", f"dma={PROBE}")
-    assert window(step) == CM4_GUEST_RAM[0]
+    assert windows(ask, "cm4-guest", "open=/scb/pcie@7d500000/pci@0,0") == CM4_GUEST_RAM
 
 
 def test_a_pci_device_on_todays_cm4_tree_reaches_memory_where_the_firmware_put_it(ask):
     """The standard walk's answer; the override to PCI address = 68k address is the PCIe module's (8.1)."""
-    _, step = ask("cm4", "open=/scb/pcie@7d500000/pci@0,0", f"dma={PROBE}")
-    assert window(step) == Window(0x01000000, 0x79800000, 0x4_01000000)
+    assert windows(ask, "cm4", "open=/scb/pcie@7d500000/pci@0,0") == (Window(0x01000000, 0x79800000, 0x4_01000000),)
 
 
 @pytest.mark.parametrize("tree, bridge, inside, address", BRIDGE_WINDOWS)
@@ -146,11 +153,7 @@ def test_a_window_larger_than_its_record_has_no_address(ask):
 def test_emu68s_regions_above_memory_are_within_reach(ask, tree):
     """A board with 1 GiB: vchiq's pool in the cma zone and the RTG memory lie above the end of /memory, and the
     VideoCore reaches them. Chip RAM and what lies above the regions stay out."""
-    _, pool, rtg, chip, above = ask(tree, PI3_VCHIQ, "dma=0x39200000,0x54000", "dma=0x39600000,0x1000000",
-                                    "dma=0x00200000,0x1000", "dma=0x3a600000,0x1000")
-    assert window(pool) == Window(0x01000000, 0x3A600000, 0xF9200000)
-    assert window(rtg) == Window(0x01000000, 0x3A600000, 0xF9600000)
-    assert (window(chip), window(above)) == (None, None)
+    assert windows(ask, tree, PI3_VCHIQ) == (Window(0x01000000, 0x3A600000, 0xC1000000),)
 
 
 def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -> set[str]:
@@ -179,9 +182,19 @@ def test_a_node_found_by_alias_can_be_asked_for_its_status(ask):
 
 def test_every_level_narrows_the_window(ask):
     """/inner's record reaches from 0 to 256 MiB, /outer's from 16 MiB to 528 MiB."""
-    _, step, over = ask("shapes", "find=test,shape", f"dma={PROBE}", "dma=0x0ffff000,0x1001")
-    assert window(step) == Window(0x01000000, 0x10000000, 0x81000000)
-    assert window(over) is None
+    assert windows(ask, "shapes", "find=test,shape") == (Window(0x01000000, 0x10000000, 0x81000000),)
+
+
+@pytest.mark.parametrize("node, ranges", [
+    ("device", (Window(0x01000000, 0x02000000, 0x40000000), Window(0x10000000, 0x12000000, 0x80000000))),
+    ("same/device", (Window(0x01000000, 0x02000000, 0x40000000), Window(0x10000000, 0x12000000, 0x80000000))),
+    ("again/device", (Window(0x01800000, 0x02000000, 0x00000000), Window(0x10000000, 0x10800000, 0x3F800000),
+                      Window(0x11000000, 0x11800000, 0xC0000000))),
+    ("none/device", ()),
+])
+def test_several_records_make_several_windows(ask, node, ranges):
+    """In the order of the records; a record that shows the device none of the 68k's memory has no number."""
+    assert windows(ask, "shapes", f"open=/split/{node}") == ranges
 
 
 def test_one_unmapped_level_leaves_no_register_address(ask):
@@ -190,20 +203,19 @@ def test_one_unmapped_level_leaves_no_register_address(ask):
 
 
 def test_an_empty_property_keeps_the_address(ask):
-    _, reg, dma = ask("shapes", "open=/outer/same/device@100001000", "reg=0", f"dma={PROBE}")
+    _, reg = ask("shapes", "open=/outer/same/device@100001000", "reg=0")
     assert number(reg["reg"]) == 0xE0001000
-    assert window(dma) == Window(0x01000000, 0x21000000, 0x01000000)
+    assert windows(ask, "shapes", "open=/outer/same/device@100001000") == (Window(0x01000000, 0x21000000, 0x01000000),)
 
 
 def test_a_bus_without_the_properties_maps_no_registers_but_lets_dma_through(ask):
-    _, reg, dma = ask("shapes", "open=/outer/silent/device@100002000", "reg=0", f"dma={PROBE}")
-    assert reg["reg"] == "none"
-    assert window(dma) == Window(0x01000000, 0x21000000, 0x01000000)
+    node = "open=/outer/silent/device@100002000"
+    assert ask("shapes", node, "reg=0")[1]["reg"] == "none"
+    assert windows(ask, "shapes", node) == (Window(0x01000000, 0x21000000, 0x01000000),)
 
 
 def test_dma_that_stops_on_the_way_up_reaches_nothing(ask):
-    _, step = ask("shapes", "open=/dead-end/bus/device", f"dma={PROBE}")
-    assert window(step) is None
+    assert windows(ask, "shapes", "open=/dead-end/bus/device") == ()
 
 
 def test_the_spaces_of_a_pci_bus_are_kept_apart(ask):
@@ -214,23 +226,23 @@ def test_the_spaces_of_a_pci_bus_are_kept_apart(ask):
     assert number(bus["address"]) == 0xE0020100
 
 
+def test_a_record_for_pci_io_space_gives_no_window(ask):
+    assert windows(ask, "shapes", "open=/outer/pci/bus/device") == (Window(0x01000000, 0x01100000, 0x50000000),)
+
+
 def test_a_pci_device_can_have_a_64_bit_bus_address(ask):
-    _, step = ask("shapes", "open=/outer/pci/device@0", f"dma={PROBE}")
-    assert window(step) == Window(0x01000000, 0x21000000, 0x8_01000000)
+    assert windows(ask, "shapes", "open=/outer/pci/device@0") == (Window(0x01000000, 0x21000000, 0x8_01000000),)
 
 
 def test_the_end_of_the_32_bit_space(ask):
     """Registers up to its last byte, none past it; a window that reaches 4 GiB ends at 0xffffffff."""
-    _, last, past, dma = ask("shapes", "open=/top/device@fffc", "reg=0", "reg=1", "dma=0x80000000,0x1000")
+    _, last, past = ask("shapes", "open=/top/device@fffc", "reg=0", "reg=1")
     assert (number(last["reg"]), number(past["reg"])) == (0xFFFFFFFC, None)
-    assert window(dma) == Window(0x80000000, 0xFFFFFFFF, 0)
+    assert windows(ask, "shapes", "open=/top/device@fffc") == (Window(0x80000000, 0xFFFFFFFF, 0),)
 
 
-def test_a_buffer_past_4_gib_is_out_of_reach(ask):
-    """No record is in the way, so only the 68k's address space ends the reach."""
-    _, inside, past = ask("shapes", "open=/open/device", "dma=0x1000,0x100", "dma=0xfffff000,0x2000")
-    assert window(inside) == Window(0, 0xFFFFFFFF, 0x1000)
-    assert window(past) is None
+def test_without_a_record_the_window_is_the_68k_s_address_space(ask):
+    assert windows(ask, "shapes", "open=/open/device") == (Window(0, 0xFFFFFFFF, 0),)
 
 
 def test_a_size_has_one_cell_where_the_bus_does_not_say(ask):
@@ -288,16 +300,18 @@ def test_a_pin_depends_on_the_slot_where_the_mask_keeps_it(ask):
     assert _wired(ask, "pci@8000/device@12,0", "interrupt=0") == [(Line(GIC, (0, 1, 1)), 33)]
 
 
+def test_a_pin_depends_on_the_number_of_the_root_bus_where_the_mask_keeps_it(ask):
+    assert _wired(ask, "pci@9000", "pin=0x08,1", "pin=0x10,1") == [(Line(GIC, (0, 21, 1)), 53), NOTHING]
+
+
+def test_a_device_number_that_would_change_the_bus_is_refused(ask):
+    """0x188 is 0x88 on the next bus; the map's mask does not look at the bus."""
+    assert _wired(ask, "pci@8000", "pin=0x188,1") == [NOTHING]
+
+
 @pytest.mark.parametrize("node", ["bus@4000", "controller@1000", "device@0", "nothing"])
 def test_only_a_pci_host_bridge_has_pins(ask, node):
     assert _wired(ask, node, "pin=0,1") == [NOTHING]
-
-
-def test_memory_outside_every_record_is_out_of_reach(ask):
-    """Chip RAM on the new form, which needs a bounce (R5); memory above 1 GiB behind /soc; a span over the end."""
-    _, chip, _, above, over = ask("cm4-guest", "alias=ethernet0", "dma=0x1000,0x100", CM4_VCHIQ,
-                                  "dma=0x40000000,0x100", "dma=0x3ffff000,0x1001")
-    assert [window(step) for step in (chip, above, over)] == [None, None, None]
 
 
 def test_a_reg_record_or_interrupt_that_is_not_there_has_no_answer(ask):
@@ -318,7 +332,7 @@ def test_a_driver_opens_the_served_tree_as_the_resource(ask):
 def test_questions_about_no_node_answer_nothing(ask):
     _, compatible, cell, reg, irq, interrupt, dma = ask(
         "cm4", "open=/nothing", "compatible=simple-bus", "cell=phandle", "reg=0", "irq=0", "interrupt=0",
-        f"dma={PROBE}")
+        "dma=0")
     assert (compatible["compatible"], cell["cell"]) == ("no", "0xffffffff")
     assert (reg["reg"], irq["irq"], line(interrupt)) == ("none", "none", None)
     assert window(dma) is None

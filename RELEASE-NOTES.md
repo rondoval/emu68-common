@@ -11,8 +11,10 @@ Changes since 2.10.0.
 - **`DT_GetDmaAddress()` is removed.** `DT_GetDmaWindow()` answers the same
   question and more. No driver used the old call.
 - **`DT_GetDmaWindow()` takes other arguments and answers differently** (`devtree.h`).
-  It fills a `struct dt_dma_window` with the 68k memory a device reaches by DMA and
-  what to add to a 68k address to get the device's. It goes through the `dma-ranges`
+  It takes an index instead of a buffer: a driver asks for window 0, 1 and so on until
+  it gets `FALSE`, and so learns its limits before it allocates memory. The call fills
+  a `struct dt_dma_window` with the 68k memory a device reaches by DMA and what to add
+  to a 68k address to get the device's. It goes through the `dma-ranges`
   of every bus on the way, where it stopped after one, and gives a 64-bit offset, so
   it also answers for a device behind a PCI bridge or in the Pi 5's RP1. The window
   ends where the RAM does, Emu68's own regions (RTG memory, the camera buffer, the

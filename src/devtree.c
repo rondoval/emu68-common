@@ -171,15 +171,31 @@ static APTR dt_find_up(APTR DeviceTreeBase, APTR key, CONST_STRPTR propname)
 #define DT_PCI_SPACE_IO 0x01000000u
 #define DT_PCI_SPACE_MEMORY 0x02000000u /* with the I/O bit: 64-bit memory, which is the same space */
 
-/* One address on its way through the tree, and how far the records passed so
- * far reach around it. */
+/* A block of addresses that is being translated. */
 struct dt_span
 {
-	u64 addr;  /* the address in the space the walk is in now */
-	u64 len;   /* the bytes asked about: each record has to cover [addr, addr + len) */
-	u64 below; /* every record also covers this many bytes before addr */
-	u64 above; /* and this many from addr on */
+	u64 addr;  /* the first address, in the address space of the current bus */
+	u64 len;   /* the size in bytes */
 	u32 space; /* dt_space() of addr */
+};
+
+/* One record of "ranges" or "dma-ranges": a block of addresses on both sides of a bus. */
+struct dt_record
+{
+	u64 child;		  /* the first address on the bus */
+	u64 parent;		  /* the first address on the parent bus */
+	u64 size;		  /* the size in bytes */
+	u32 child_space;  /* dt_space() of child */
+	u32 parent_space; /* dt_space() of parent */
+};
+
+/* A block of memory, and where the devices on a bus see it. */
+struct dt_dma
+{
+	u64 cpu;   /* the 68k address of the block */
+	u64 bus;   /* its DMA address on the current bus */
+	u64 size;  /* the size in bytes */
+	u32 space; /* dt_space() of bus */
 };
 
 /* One record of a "reg". */
@@ -232,95 +248,80 @@ static BOOL dt_get_reg(APTR DeviceTreeBase, APTR key, u32 index, struct dt_reg *
 	return TRUE;
 }
 
-/*
- * dt_narrow - whether the block [start, start + size) covers the span; if so,
- * the span's reach is cut to the block.
+/**
+ * dt_take_record() - Remove a record of "ranges" or "dma-ranges" from the start of a list of cells.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @bus: the node that has the property.
+ * @list: the list. Afterwards it begins with the next record.
+ * @record: receives the record.
  *
- * Tested as offsets: start + size wraps to 0 for a block that ends at the top of
- * the address space, addr - start cannot wrap once addr >= start.
+ * A record has three parts:
+ *
+ *     child address     address on the bus, #address-cells of the bus
+ *     parent address    address on the parent bus, #address-cells of the parent bus
+ *     size              #size-cells of the bus
+ *
+ * Return: TRUE; FALSE if there are no more records. Then @record is not changed.
  */
-static BOOL dt_narrow(struct dt_span *span, u64 start, u64 size)
+static BOOL dt_take_record(APTR DeviceTreeBase, APTR bus, struct dt_cells *list, struct dt_record *record)
 {
-	/* How far into the block the span starts: the block has offset bytes before
-	 * addr and size - offset from addr on.  Valid only if addr >= start. */
-	const u64 offset = span->addr - start;
-
-	/* The span starts below the block, starts behind it, or runs past its end */
-	if (span->addr < start || offset >= size || span->len > size - offset)
-		return FALSE;
-
-	/* The reach is what every block so far covers around addr, so the smaller value
-	 * counts on each side.  It is kept as distances from addr, not as addresses:
-	 * those stay right when the walk moves addr to the other side of a bus. */
-	if (span->below > offset)
-		span->below = offset;
-	if (span->above > size - offset)
-		span->above = size - offset;
-	return TRUE;
-}
-
-/*
- * dt_cross - take the span across the bus @bus, through its "ranges" or
- * "dma-ranges".
- *
- * Both list <child address, parent address, size> records: the child address
- * and the size in the bus's own #address-cells and #size-cells, the parent
- * address in the #address-cells of the bus's parent.  An empty property means
- * both sides use the same addresses.  @to_parent: the span is on the bus and
- * goes up to its parent ("ranges": registers as the CPU sees them); else it goes
- * down ("dma-ranges": CPU memory as the bus's DMA masters see it).
- *
- * The first record that covers the whole span counts.  FALSE, the span
- * undefined, if there is none or the bus has no such property.
- */
-static BOOL dt_cross(APTR DeviceTreeBase, APTR bus, CONST_STRPTR propname, BOOL to_parent, struct dt_span *span)
-{
-	if (DT_FindProperty(bus, propname) == NULL)
-	{
-		Kprintf("[devtree] %s: %s has no %s to map 0x%lx%08lx with\n", __func__, DT_GetKeyName(bus), propname,
-				(ULONG)(span->addr >> 32), (ULONG)span->addr);
-		return FALSE;
-	}
-
 	const u32 child_cells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#address-cells", 2);
 	const u32 parent_cells = DT_GetPropertyValueULONG(DeviceTreeBase, DT_GetParent(bus), "#address-cells", 2);
 	const u32 size_cells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#size-cells", 1);
 	const u32 record_cells = child_cells + parent_cells + size_cells;
+	struct dt_cells cells;
 
-	struct dt_cells records = dt_property_cells(DeviceTreeBase, bus, (const char *)propname);
-	struct dt_cells record;
-	if (records.count == 0) /* an empty property: the same address on both sides */
+	if (record_cells == 0 || !dt_take_cells(list, record_cells, &cells))
+		return FALSE;
+	record->child = dt_take_address(&cells, child_cells, &record->child_space);
+	record->parent = dt_take_address(&cells, parent_cells, &record->parent_space);
+	record->size = DT_GetNumber(cells.at, cells.count);
+	return TRUE;
+}
+
+/**
+ * dt_cross() - Translate a span from a bus to its parent bus.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @bus: the node of the bus.
+ * @span: the span. Receives the address on the parent bus.
+ *
+ * The first record of "ranges" that covers the whole span is used. If the property is empty, the
+ * addresses are the same on both sides.
+ *
+ * Return: TRUE; FALSE if no record covers the span or the bus has no "ranges". Then @span is not changed.
+ */
+static BOOL dt_cross(APTR DeviceTreeBase, APTR bus, struct dt_span *span)
+{
+	if (DT_FindProperty(bus, (CONST_STRPTR) "ranges") == NULL)
+	{
+		Kprintf("[devtree] %s: %s has no ranges to map 0x%lx%08lx with\n", __func__, DT_GetKeyName(bus),
+				(ULONG)(span->addr >> 32), (ULONG)span->addr);
+		return FALSE;
+	}
+
+	struct dt_cells records = dt_property_cells(DeviceTreeBase, bus, "ranges");
+	struct dt_record record;
+	if (records.count == 0) /* an empty property: the addresses are the same on both sides */
 		return TRUE;
 
-	while (record_cells != 0 && dt_take_cells(&records, record_cells, &record))
+	while (dt_take_record(DeviceTreeBase, bus, &records, &record))
 	{
-		u32 child_space, parent_space;
-		const u64 child = dt_take_address(&record, child_cells, &child_space);
-		const u64 parent = dt_take_address(&record, parent_cells, &parent_space);
-		const u64 size = DT_GetNumber(record.at, record.count);
-		KprintfT("[devtree] %s: %s child=0x%lx%08lx parent=0x%lx%08lx size=0x%lx%08lx\n", __func__, propname,
-				 (ULONG)(child >> 32), (ULONG)child, (ULONG)(parent >> 32), (ULONG)parent, (ULONG)(size >> 32), (ULONG)size);
+		/* Compare distances from the start of the record. The end address would overflow for a
+		 * record that ends at the top of the 64-bit address space. */
+		const u64 offset = span->addr - record.child;
 
-		const u64 from = to_parent ? child : parent;
-		const u64 to = to_parent ? parent : child;
-		if (span->space == (to_parent ? child_space : parent_space) && dt_narrow(span, from, size))
+		if (span->space == record.child_space && span->addr >= record.child && offset < record.size &&
+			span->len <= record.size - offset)
 		{
-			span->addr = to + (span->addr - from);
-			span->space = to_parent ? parent_space : child_space;
+			span->addr = record.parent + offset;
+			span->space = record.parent_space;
 			return TRUE;
 		}
 	}
 
-	Kprintf("[devtree] %s: %s of %s does not map 0x%lx%08lx\n", __func__, propname, DT_GetKeyName(bus),
+	Kprintf("[devtree] %s: ranges of %s does not map 0x%lx%08lx\n", __func__, DT_GetKeyName(bus),
 			(ULONG)(span->addr >> 32), (ULONG)span->addr);
 	return FALSE;
-}
-
-/* The span of @len bytes of 68k memory at @addr, at the root: 32 bits.  Its end
- * is at most 0xFFFFFFFF, as 4 GiB itself does not fit. */
-static struct dt_span dt_memory_span(u32 addr, u32 len)
-{
-	return (struct dt_span){.addr = addr, .len = len, .below = addr, .above = 0xFFFFFFFFu - addr};
 }
 
 /* Whether the whole span lies below 4 GiB. */
@@ -409,19 +410,17 @@ static BOOL dt_legacy_get_region(APTR DeviceTreeBase, const struct dt_legacy_reg
 }
 
 /**
- * dt_legacy_ram() - Cut a span, at the root, to the RAM of the 68k.
+ * dt_legacy_ram() - Get the RAM of the 68k as one block.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @span: the span; its reach is cut.
  *
- * The RAM is what lies from the start of /memory to the end of its last block or of
- * Emu68's last region.  The regions (RTG memory, the camera buffer, the zone of
- * cma.resource) are RAM that devices reach but /memory does not list.  Emu68 takes
- * them from the top of the block that ends below 1 GiB.  With 2 GiB or more another
- * block follows; on a board with 1 GiB or less they are the highest RAM there is.
+ * It goes from the start of /memory to the end of its last block or of Emu68's last region.  The
+ * regions (RTG memory, the camera buffer, the zone of cma.resource) are RAM that devices can access
+ * but /memory does not list.  Emu68 takes them from the top of the block that ends below 1 GiB.  With
+ * 2 GiB or more another block follows; on a board with 1 GiB or less they are the highest RAM there is.
  *
- * Return: FALSE if the span is not inside.
+ * Return: the block, its DMA address being the 68k address; size 0 if the tree has no RAM.
  */
-static BOOL dt_legacy_ram(APTR DeviceTreeBase, struct dt_span *span)
+static struct dt_dma dt_legacy_ram(APTR DeviceTreeBase)
 {
 	u32 start = DT_LEGACY_RAM_LIMIT;
 	u32 end = 0;
@@ -442,8 +441,7 @@ static BOOL dt_legacy_ram(APTR DeviceTreeBase, struct dt_span *span)
 		if (dt_legacy_get_region(DeviceTreeBase, &dt_legacy_regions[i], &region))
 			end = dt_legacy_ram_end(end, region.base, region.size);
 	}
-
-	return start < end && dt_narrow(span, start, end - start);
+	return (struct dt_dma){.cpu = start, .bus = start, .size = end > start ? end - start : 0};
 }
 
 /* ---- The end of the legacy mode ---- */
@@ -458,7 +456,7 @@ static APTR dt_to_68k(APTR DeviceTreeBase, APTR bus, struct dt_span *span)
 
 	for (APTR parent = DT_GetParent(bus); parent != NULL; bus = parent, parent = DT_GetParent(bus))
 	{
-		if (!dt_cross(DeviceTreeBase, bus, (CONST_STRPTR) "ranges", TRUE, span))
+		if (!dt_cross(DeviceTreeBase, bus, span))
 			return NULL;
 		crossed = bus;
 	}
@@ -518,56 +516,115 @@ APTR DT_GetBusAddressVirtual(APTR DeviceTreeBase, APTR bus, u64 addr, u64 len)
 	return dt_to_68k(DeviceTreeBase, bus, &span);
 }
 
-/*
- * dt_to_bus - take a span at the root down to the bus @bus, through the
- * "dma-ranges" of every bus on the way.  Recursive, as the way is known only from
- * its lower end; as deep as the node, four levels at most in the Pi's trees.
+/**
+ * dt_dma_translate() - Translate the part of a memory block that a record covers.
+ * @block: the block, on the parent bus. Receives the part of it that the record covers, on the bus.
+ * @record: a record of the "dma-ranges" of the bus.
+ *
+ * Return: TRUE; FALSE if the record does not cover any part of the block. Then @block is not changed.
  */
-static BOOL dt_to_bus(APTR DeviceTreeBase, APTR bus, struct dt_span *span)
+static BOOL dt_dma_translate(struct dt_dma *block, const struct dt_record *record)
 {
-	APTR parent = DT_GetParent(bus);
+	/* The part that both cover starts where the later one of the two starts. The other one has bytes
+	 * before that, which are skipped. */
+	const BOOL block_is_later = block->bus >= record->parent;
+	const u64 skip_in_record = block_is_later ? block->bus - record->parent : 0;
+	const u64 skip_in_block = block_is_later ? 0 : record->parent - block->bus;
 
-	if (parent == NULL) /* the root: the span is there */
-		return TRUE;
-	return dt_to_bus(DeviceTreeBase, parent, span) &&
-		   dt_cross(DeviceTreeBase, bus, (CONST_STRPTR) "dma-ranges", FALSE, span);
+	if (block->space != record->parent_space || skip_in_record >= record->size || skip_in_block >= block->size)
+		return FALSE;
+
+	const u64 left_in_record = record->size - skip_in_record;
+
+	block->cpu += skip_in_block;
+	block->size -= skip_in_block;
+	if (block->size > left_in_record)
+		block->size = left_in_record;
+	block->bus = record->child + skip_in_record;
+	block->space = record->child_space;
+	return TRUE;
 }
 
 /**
- * DT_GetDmaWindow() - Find the 68k memory a device reaches by DMA, and at which offset.
+ * dt_get_dma() - Get a memory block that the devices on a bus can access by DMA.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @key: the device's node.
- * @addr: the 68k address of a buffer the window has to contain.
- * @len: the buffer's size in bytes, not 0.
- * @window: gets the window around the buffer; unchanged on failure.
+ * @bus: the node of the bus.
+ * @memory: the memory at the root of the tree.
+ * @index: the number of the block, from 0.
+ * @block: receives the block.
  *
- * Return: TRUE if the device reaches the whole buffer.
+ * At the root there is one block, @memory. Each bus on the way down to @bus translates the blocks of its
+ * parent. With several records in its "dma-ranges", one block can become several.
+ *
+ * The function calls itself for the parent bus. The depth is that of the bus in the tree, at most four
+ * in the trees of the Pi.
+ *
+ * Return: TRUE; FALSE if there is no such block. Then the content of @block is undefined.
  */
-BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window)
+static BOOL dt_get_dma(APTR DeviceTreeBase, APTR bus, const struct dt_dma *memory, u32 index, struct dt_dma *block)
 {
-	/* Buses that say nothing about DMA are passed over up to the first that does (a
-	 * PCI bridge below the host bridge).  From there on each has to have a record. */
+	APTR parent = DT_GetParent(bus);
+
+	if (parent == NULL) /* this is the root */
+	{
+		*block = *memory;
+		return index == 0 && memory->size != 0;
+	}
+	if (DT_FindProperty(bus, (CONST_STRPTR) "dma-ranges") == NULL)
+		return FALSE;
+
+	const struct dt_cells records = dt_property_cells(DeviceTreeBase, bus, "dma-ranges");
+	if (records.count == 0) /* an empty property: the addresses are the same on both sides */
+		return dt_get_dma(DeviceTreeBase, parent, memory, index, block);
+
+	/* Each record that covers a part of one of the parent bus's blocks gives a block of this bus */
+	for (u32 i = 0;; i++)
+	{
+		struct dt_cells list = records;
+		struct dt_record record;
+		struct dt_dma above;
+
+		if (!dt_get_dma(DeviceTreeBase, parent, memory, i, &above))
+			return FALSE; /* the parent bus has no more blocks */
+
+		while (dt_take_record(DeviceTreeBase, bus, &list, &record))
+		{
+			*block = above;
+			if (dt_dma_translate(block, &record) && index-- == 0)
+				return TRUE;
+		}
+	}
+}
+
+/**
+ * DT_GetDmaWindow() - Get a window of 68k memory that a device can access by DMA.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @key: the node of the device.
+ * @index: the number of the window, from 0.
+ * @window: receives the window; unchanged on failure.
+ *
+ * Return: TRUE; FALSE if there is no such window.
+ */
+BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 index, struct dt_dma_window *window)
+{
+	/* Buses without "dma-ranges" are skipped up to the first that has it (a PCI bridge below the
+	 * host bridge). All buses above that one need the property. */
 	APTR bus = dt_find_up(DeviceTreeBase, DT_GetParent(key), (CONST_STRPTR) "dma-ranges");
-	struct dt_span span = dt_memory_span(addr, len);
+	struct dt_dma memory = {.size = 0xFFFFFFFFu}; /* the end, 4 GiB, would not fit a window */
+	struct dt_dma block;
 
-	if (bus == NULL || len == 0)
+	if (!DT_HasGuestRanges(DeviceTreeBase))
+		memory = dt_legacy_ram(DeviceTreeBase);
+	if (bus == NULL || !dt_get_dma(DeviceTreeBase, bus, &memory, index, &block))
 	{
-		Kprintf("[devtree] %s: no dma-ranges for %s\n", __func__, DT_GetKeyName(key));
+		if (index == 0)
+			Kprintf("[devtree] %s: %s cannot access memory by DMA\n", __func__, DT_GetKeyName(key));
 		return FALSE;
 	}
-	if (!DT_HasGuestRanges(DeviceTreeBase) && !dt_legacy_ram(DeviceTreeBase, &span))
-	{
-		Kprintf("[devtree] %s: 0x%08lx is not in Emu68's RAM\n", __func__, addr);
-		return FALSE;
-	}
-	if (!dt_to_bus(DeviceTreeBase, bus, &span))
-		return FALSE;
-	if (len > span.above) /* past 4 GiB, where no record need be in the way */
-		return FALSE;
 
-	window->start = addr - (u32)span.below;
-	window->end = addr + (u32)span.above;
-	window->offset = span.addr - addr;
+	window->start = (u32)block.cpu;
+	window->end = (u32)(block.cpu + block.size);
+	window->offset = block.bus - block.cpu;
 	return TRUE;
 }
 
@@ -964,7 +1021,9 @@ BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel)
 #define DT_PCI_PIN_FIRST 1u		/* INTA, as a PCI device's specifier names it */
 #define DT_PCI_PIN_LAST 4u		/* INTD */
 #define DT_PCI_INTERRUPT_CELLS 1u /* the specifier is the pin */
+#define DT_PCI_DEVFN_MAX 255u	/* device 31, function 7 */
 #define DT_PCI_DEVFN_SHIFT 8u	/* device and function in the first cell of a PCI address */
+#define DT_PCI_BUS_SHIFT 16u	/* the bus number there */
 
 /* A GIC's specifier: <type number flags>. */
 #define DT_GIC_COMPATIBLE "arm,gic-400"
@@ -1207,18 +1266,21 @@ BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_int
  * @pin: 1 = INTA to 4 = INTD.
  * @interrupt: gets the controller and the specifier; unchanged on failure.
  *
- * Return: TRUE if found; FALSE if the node is no such bridge, has no entry for the pin, or the way from
- * there does not end at a controller.
+ * Return: TRUE if found; FALSE if the node is no such bridge, @devfn is above 255, @pin is not 1 to 4, the
+ * bridge has no entry for the pin, or the way from there does not end at a controller.
  */
 BOOL DT_ResolvePciInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt)
 {
-	/* What a node of the device would say: a "reg" in configuration space, and "interrupts" */
-	const __be32 unit_address[DT_PCI_ADDRESS_CELLS] = {be32(devfn << DT_PCI_DEVFN_SHIFT), 0, 0};
+	/* What a node of the device would say: a "reg" in configuration space, and "interrupts". The first cell of
+	 * "bus-range" is the number of the root bus. Without the property it is 0 */
+	const u32 root_bus = DT_GetPropertyValueULONG(DeviceTreeBase, bridge, "bus-range", 0);
+	const __be32 unit_address[DT_PCI_ADDRESS_CELLS] = {
+		be32((root_bus << DT_PCI_BUS_SHIFT) | (devfn << DT_PCI_DEVFN_SHIFT)), 0, 0};
 	const __be32 specifier[DT_PCI_INTERRUPT_CELLS] = {be32(pin)};
 	struct dt_cells address = {.at = unit_address, .count = DT_PCI_ADDRESS_CELLS};
 	struct dt_interrupt found = {.controller = bridge, .specifier = specifier, .cells = DT_PCI_INTERRUPT_CELLS};
 
-	if (pin < DT_PCI_PIN_FIRST || pin > DT_PCI_PIN_LAST ||
+	if (devfn > DT_PCI_DEVFN_MAX || pin < DT_PCI_PIN_FIRST || pin > DT_PCI_PIN_LAST ||
 		DT_GetPropertyValueULONG(DeviceTreeBase, bridge, "#address-cells", 0) != DT_PCI_ADDRESS_CELLS ||
 		DT_GetPropertyValueULONG(DeviceTreeBase, bridge, "#interrupt-cells", 0) != DT_PCI_INTERRUPT_CELLS)
 	{

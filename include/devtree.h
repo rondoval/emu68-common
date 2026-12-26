@@ -86,7 +86,8 @@ APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index);
 /*
  * As DT_GetBaseAddressVirtual(), for the @len bytes at @addr as the children of
  * the node @bus see them: one record of each bus on the way has to map them all.
- * On a PCI bus @addr is a memory address.  For the window of a PCI host bridge.
+ * On a PCI bus @addr is a memory address; I/O addresses cannot be translated.  For the
+ * window of a PCI host bridge.
  */
 APTR DT_GetBusAddressVirtual(APTR DeviceTreeBase, APTR bus, u64 addr, u64 len);
 
@@ -110,20 +111,32 @@ struct dt_dma_window
 #define DT_DMA_WINDOW_ALL { .start = 0, .end = 0xFFFFFFFFu, .offset = 0 }
 
 /*
- * How a device (node @key) reaches the 68k memory [addr, addr + len): through the
- * "dma-ranges" of every bus from the root down to the node, starting with the
- * lowest that has one.  FALSE, @window untouched, if a record is missing on the
- * way.  Look up one buffer, then test the others against the window.
+ * Get a window of 68k memory that the device of node @key can access by DMA. @index is the
+ * number of the window, from 0; most devices have only one. FALSE, @window unchanged, after
+ * the last one. Without any window the device cannot access memory by DMA. The exception is
+ * a device directly below the root node: it has no windows because the tree does not describe
+ * its DMA.
  *
- * On a Pi 4 a device under /soc reaches the lowest GiB at 0xC0000000 higher:
- * start 0x01000000 (Chip RAM and the ROM lie below, out of its reach), end
- * 0x40000000, offset 0xC0000000.
+ * The order has no meaning. Check each window until one contains the whole buffer and gives
+ * DMA addresses that the device supports. dma_mem_find_window() (dma_mem.h) does this for the
+ * blocks of RAM that dma_mem_init() found.
+ *
+ * Windows can overlap: then the device can access the same memory at more than one DMA
+ * address (the USB controllers in the Pi 5's RP1 have all RAM at offset 0x10_00000000 and at
+ * offset 0). Adjacent windows are not combined, even if their offsets are equal. If the device
+ * has an "iommus" property, the windows are only valid while the IOMMU does not translate
+ * addresses.
+ *
+ * The window results from the "dma-ranges" of every bus from the root down to the node,
+ * starting with the lowest that has one. On a Pi 4 a device under /soc has the lowest GiB, at
+ * 0xC0000000 higher: start 0x01000000 (Chip RAM and the ROM lie below), end 0x40000000,
+ * offset 0xC0000000.
  *
  * Legacy mode: the records of an old Emu68 do not stop where the RAM does, so the
  * window is cut to the RAM: /memory below 2 GiB, and Emu68's own regions (RTG
  * memory, the camera buffer, the zone of cma.resource).
  */
-BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 addr, u32 len, struct dt_dma_window *window);
+BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 index, struct dt_dma_window *window);
 
 /* How Emu68 maps a memory region for the 68k. */
 enum dt_cache

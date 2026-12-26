@@ -157,7 +157,7 @@ on each tree, are in `testing/emu68test/devices.py`, which the suite of `devicet
 |---|---|
 | `cm4`, `pi5` | dumps of the two machines, in the form today's Emu68 gives them |
 | `pi3` | derived, no dump: the kernel's tree (`pi3-kernel`) with the edits Emu68 makes and an assumed `/memory` |
-| `cm4-guest` | the new form: a dump of the CM4 on an Emu68 that writes it. What that one does not write yet is marked DERIVED at the end |
+| `cm4-guest` | the new form: a dump of the CM4 on an Emu68 that writes it |
 | `pi5-guest`, `pi3-guest` | the new form: the board's file with what the contract's sections 5.5 to 5.7 change, value for value. What the contract does not give is marked DERIVED |
 | `pi3-regions` | `pi3` with Emu68's RAM regions above the end of `/memory`, as on a board with 1 GiB or less |
 | `shapes` | made up: what the boards' trees lack, such as a missing `dma-ranges` on the way up, `interrupts-extended`, one `interrupt-map` behind another, a region above 4 GiB, broken markings |

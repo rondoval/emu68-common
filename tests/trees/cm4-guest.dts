@@ -2,10 +2,9 @@
 /*
  * cm4-guest.dts - the tree the test CM4's 68k side reads, in the new form of the
  * device tree contract (emu68-driver-stack/docs/devicetree-contract.md): a dump of
- * devicetree.resource on Emu68 1e278fc with step 3b of the device tree plan
- * (2026-12-26), the machine of cm4.dts. Scrubbed by scrub.py; otherwise as dumped,
- * but for the block marked DERIVED at the end. The firmware built it from the
- * Linux kernel's sources, hence the licence.
+ * devicetree.resource on Emu68 1e278fc with step 3c of the device tree plan
+ * (2026-12-26), the machine of cm4.dts. Scrubbed by scrub.py; otherwise as dumped.
+ * The firmware built it from the Linux kernel's sources, hence the licence.
  */
 /dts-v1/;
 
@@ -270,7 +269,6 @@
 		cpu_thermal = "/thermal-zones/cpu-thermal";
 		blpubkey = "/reserved-memory/nvram@1";
 		blconfig = "/reserved-memory/nvram@0";
-		cma = "/reserved-memory/linux,cma";
 		rmem = "/reserved-memory";
 		chosen = "/chosen";
 		aliases = "/aliases";
@@ -1577,6 +1575,7 @@
 		};
 
 		gpio@7e200000 {
+			gpio-reserved-ranges = <0x00 0x1e>;
 			phandle = <0x07>;
 			gpio-line-names = "ID_SDA", "ID_SCL", "GPIO2", "GPIO3", "GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO8", "GPIO9", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO20", "GPIO21", "GPIO22", "GPIO23", "GPIO24", "GPIO25", "GPIO26", "GPIO27", "RGMII_MDIO", "RGMIO_MDC", "CTS0", "RTS0", "TXD0", "RXD0", "SD1_CLK", "SD1_CMD", "SD1_DATA0", "SD1_DATA1", "SD1_DATA2", "SD1_DATA3", "PWM0_MISO", "PWM1_MOSI", "STATUS_LED_G_CLK", "SPIFLASH_CE_N", "SDA0", "SCL0", "RGMII_RXCLK", "RGMII_RXCTL", "RGMII_RXD0", "RGMII_RXD1", "RGMII_RXD2", "RGMII_RXD3", "RGMII_TXCLK", "RGMII_TXCTL", "RGMII_TXD0", "RGMII_TXD1", "RGMII_TXD2", "RGMII_TXD3";
 			gpio-ranges = <0x07 0x00 0x00 0x3a>;
@@ -2664,6 +2663,20 @@
 		#size-cells = <0x01>;
 		#address-cells = <0x02>;
 
+		cma@31c00000 {
+			emu68,cache = "uncached";
+			no-map;
+			reg = <0x00 0x31c00000 0x200000>;
+			compatible = "emu68,cma", "shared-dma-pool";
+		};
+
+		rtg@32000000 {
+			emu68,cache = "write-through";
+			no-map;
+			reg = <0x00 0x32000000 0x2000000>;
+			compatible = "emu68,rtg-memory";
+		};
+
 		nvram@1 {
 			phandle = <0x5f>;
 			status = "okay";
@@ -2682,15 +2695,6 @@
 			#size-cells = <0x01>;
 			#address-cells = <0x01>;
 			compatible = "raspberrypi,bootloader-config", "nvmem-rmem";
-		};
-
-		linux,cma {
-			phandle = <0x5d>;
-			alloc-ranges = <0x00 0x00 0x30000000>;
-			linux,cma-default;
-			reusable;
-			size = <0x4000000>;
-			compatible = "shared-dma-pool";
 		};
 	};
 
@@ -2787,7 +2791,7 @@
 		m68k-jit-size = <0x40>;
 		git-hash = "1e278fc59802bd5cd0bf992561b270360f31f33f";
 		version = <0x01 0x01 0x00>;
-		idstring = "$VER: Emu68 1.1.0-beta.2 (25.12.2026) git:1e278fc,dirty";
+		idstring = "$VER: Emu68 1.1.0-beta.2 (26.12.2026) git:1e278fc,dirty";
 		#address-cells = <0x01>;
 		#size-cells = <0x01>;
 		vc4-mem = <0x32000000 0x2000000>;
@@ -2847,40 +2851,5 @@
 	system {
 		linux,revision = <0xb03141>;
 		linux,serial = <0x00 0x00>;
-	};
-};
-
-/*
- * DERIVED: what Emu68 does not write yet (step 3c of the device tree plan), from the
- * contract's sections 5.6 and 5.7. A dump of a kernel that has it replaces the block.
- */
-/ {     /* #address-cells = <2>, #size-cells = <1> */
-	soc {
-		gpio@7e200000 {
-			gpio-reserved-ranges = <0 30>;                      /* the PiStorm bus, the log, and what shares their registers */
-		};
-	};
-
-	/* The regions of 5.6, where /emu68 has them too: Emu68 writes both forms for a while. */
-	reserved-memory {       /* #address-cells = <2>, #size-cells = <1> */
-		/* The Linux kernel's own pool, and its label below */
-		/delete-node/ linux,cma;
-
-		cma@31c00000 {
-			compatible = "emu68,cma", "shared-dma-pool";
-			reg = <0x0 0x31c00000  0x00200000>;
-			no-map;
-			emu68,cache = "uncached";
-		};
-		rtg@32000000 {
-			compatible = "emu68,rtg-memory";
-			reg = <0x0 0x32000000  0x02000000>;
-			no-map;
-			emu68,cache = "write-through";
-		};
-	};
-
-	__symbols__ {
-		/delete-property/ cma;
 	};
 };

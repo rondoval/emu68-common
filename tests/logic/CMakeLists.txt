@@ -28,3 +28,8 @@ emu68_logic_program(LogicDmaMem
     SOURCES dmamem.c ${PROJECT_SOURCE_DIR}/src/dma_mem.c ${devtree_sources}
     OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes
             -UDEBUG_SINK -UPROFILE -UDEBUG -UTRACE)
+
+# LogicDtCalls: the calls of devicetree.resource 2.0 as the harness's fake resource answers them.
+emu68_logic_program(LogicDtCalls
+    SOURCES dtcalls.c
+    OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes)

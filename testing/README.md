@@ -20,6 +20,13 @@ The stack installs the package to `<install>/share/emu68-testing/`, the boards' 
 emu68-common, so a suite finds them where it finds its artefacts, and no component reaches into
 another's tree.
 
+The one exception is `check-installed.sh`. A suite's `run.sh` runs it from the sources beside it,
+and it stops the suite (return code 10) when the installed package or trees are not those of the
+sources: after a change to a tree or to the package, build again. It is not installed, because
+an old install tree would hold an old check. A component without emu68-common beside it runs without
+it. Kinora, Harald and their components run the one in their own checkout of emu68-common. The check
+covers the harness only; a test program older than its sources is `vamos.py`'s to find.
+
 ## The package
 
 | Module | What it does |
@@ -69,7 +76,8 @@ Two things follow from `kv.c` printing through stdio:
 Code that reads the tree through `devicetree.resource` gets `logic_devicetree(blob, size)`, or
 `logic_devicetree_file(name)`: a base that serves a blob `dtc` made, with the resource's own habits
 (`fakedt.c` lists them; children come last one first, and `/soc` opens `/soc@107c000000`). The fake exec's
-`OpenResource()` finds it too. Nothing answers at the debug port under vamos: the lines of the library's
+`OpenResource()` finds it too. It has the calls of version 2.0; `logic_devicetree_version()` makes it an
+older one, for a driver that has to refuse that. Nothing answers at the debug port under vamos: the lines of the library's
 helpers go nowhere in such a program, and the code under test has to be built without debug output (call
 `emu68_debug_definitions()` in the driver's directory, not in one above the tests).
 

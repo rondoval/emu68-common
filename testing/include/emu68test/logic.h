@@ -67,6 +67,7 @@ struct ExecBase *logic_exec(void);
 struct Library *logic_utility(void);
 struct Library *logic_devicetree(const void *blob, ULONG size); /* NULL when @blob is no whole tree */
 struct Library *logic_devicetree_file(const char *name);            /* the same, the blob from a file */
+void logic_devicetree_version(UWORD version); /* which version of the resource it is: 2, unless this is called first */
 void logic_resource(const char *name, APTR base); /* what OpenResource() finds; logic_devicetree() calls it */
 LONG logic_forbids(void);
 LONG logic_semaphores(void); /* the ObtainSemaphore() nesting now, over all semaphores */

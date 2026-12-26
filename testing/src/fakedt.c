@@ -12,6 +12,9 @@
  *     "/soc@107c000000"), and knows no path that does not start with '/';
  *   - DT_CloseKey() does nothing.
  *
+ * It is version 2 of the resource unless the program asks for version 1
+ * (logic_devicetree_version()). The calls version 2 adds are in fakedtcalls.c.
+ *
  * DT_FindPropertyRecursive() is not modelled: the stack does not depend on that
  * call yet, so using it ends the run.
  */
@@ -25,6 +28,8 @@
 #include <string.h>
 
 #include <emu68test/logic.h>
+
+#include "fakedt.h"
 
 /* The LVOs modelled, from devicetree_lib.sfd. */
 enum DeviceTreeLvo : LONG
@@ -41,7 +46,8 @@ enum DeviceTreeLvo : LONG
     LVO_GET_KEY_NAME = -60,
 };
 
-#define DEVICETREE_SLOTS 11u /* up to DT_FindPropertyRecursive, -66 */
+#define DEVICETREE_SLOTS 21u /* up to DT_GetPCIInterrupt, -126 */
+#define DEVICETREE_CALLS_VERSION 2u /* the first version with the calls after DT_FindPropertyRecursive */
 
 /* The blob's format: the Devicetree Specification v0.4, chapter 5. */
 #define FDT_MAGIC 0xd00dfeedu
@@ -91,6 +97,7 @@ struct Reader
 };
 
 static struct TreeNode *root;
+static UWORD servedVersion = DEVICETREE_CALLS_VERSION;
 static const char resourceName[] = "devicetree.resource";
 static const char nullName[] = "(null)"; /* what the resource answers for the name of nothing */
 
@@ -353,6 +360,17 @@ static const struct FakeFunction treeFunctions[] = {
 };
 
 /**
+ * logic_devicetree_version() - Choose which version of the resource the program gets.
+ * @version: 1, the one in the Emu68 builds before "guest-ranges", or 2.
+ *
+ * Before the first logic_devicetree(). On version 1 a call that only version 2 has ends the run.
+ */
+void logic_devicetree_version(UWORD version)
+{
+    servedVersion = version;
+}
+
+/**
  * logic_devicetree() - devicetree.resource serving a blob; a later call changes the blob.
  * @blob: the blob, in memory aligned to a cell; it stays the caller's and in use.
  * @size: the bytes there.
@@ -378,8 +396,13 @@ struct Library *logic_devicetree(const void *blob, ULONG size)
         return NULL;
     root = reader.root;
     if (base == NULL)
+    {
         base = fake_library_create(resourceName, DEVICETREE_SLOTS, sizeof(struct Library), NULL,
                                    treeFunctions, LOGIC_COUNT_OF(treeFunctions));
+        base->lib_Version = servedVersion;
+        if (servedVersion >= DEVICETREE_CALLS_VERSION)
+            fake_devicetree_calls(base);
+    }
     logic_resource(resourceName, base);
     return base;
 }

@@ -22,72 +22,69 @@
  * default, NULL or -1 comes back.
  */
 
-/* The big-endian cells at @ptr as one number, most significant cell first.  Holds two cells. */
+/* Combines @cells cells into one number, the most significant one first. If there are more than
+ * two, only the last two are used. */
 u64 DT_GetNumber(const __be32 *ptr, u32 cells);
 
-/* The first cell of a property of @key, in CPU order; @def_val if it is missing or shorter than a cell. */
+/* Reads a property that consists of one number. Returns @def_val if it is missing or empty. */
 u32 DT_GetPropertyValueULONG(APTR DeviceTreeBase, APTR key, const char *propname, u32 def_val);
 
 /*
- * Whether a node is compatible with @name: its "compatible" property is a list
- * of strings, most specific first (the Pi 4's GPIO: "brcm,bcm2711-gpio", then
- * "brcm,bcm2835-gpio"), and any whole entry may match.  Comparing the property
- * as one string sees only the first entry.  FALSE if the node has no such
- * property; an entry cut off by the end of the property matches nothing.
+ * Returns TRUE if the "compatible" list of the node contains @name. The list has the most
+ * specific name first, e.g. "brcm,bcm2711-gpio", then "brcm,bcm2835-gpio" for the GPIO of a
+ * Pi 4. @name has to match a whole entry.
  */
 BOOL DT_IsCompatible(APTR DeviceTreeBase, APTR key, CONST_STRPTR name);
 
 /*
- * Whether a driver may take the node: its "status" is absent or "okay".  The
- * node's own status alone counts: Emu68 marks a bus it keeps for itself as
- * "reserved", and the devices below it stay free.  FALSE for a NULL key.
+ * Returns TRUE if a driver may use the node, i.e. its "status" is "okay", "ok" or missing. The
+ * status of the parent nodes is not checked: Emu68 marks a bus that it uses itself as
+ * "reserved", but drivers may use the devices on it. FALSE for a NULL key.
  */
 BOOL DT_IsAvailable(APTR DeviceTreeBase, APTR key);
 
 /* Which nodes a lookup takes. */
 enum dt_status_test
 {
-	DT_STATUS_OKAY, /* only those DT_IsAvailable() lets a driver take */
-	DT_STATUS_ANY,	/* also a "disabled" one, for a device that works although Linux does not use it */
+	DT_STATUS_OKAY, /* only nodes that a driver may use, see DT_IsAvailable() */
+	DT_STATUS_ANY,	/* all nodes, for a device that works although the tree has it "disabled" */
 };
 
 /*
- * The next node that is compatible with @name (DT_IsCompatible()), after the
- * node @after; NULL as @after starts at the root.  NULL if there is no further
- * one.  Every node comes once; the order is the resource's, not that of the
- * tree's source.  An alias tells equal devices apart, not the order.
+ * Returns the next node that is compatible with @name. @after is the previous result, or NULL
+ * to start a new search. NULL if there are no more. The order of the results is undefined. Use
+ * aliases to identify one of several identical devices.
  */
 APTR DT_FindCompatible(APTR DeviceTreeBase, APTR after, CONST_STRPTR name, enum dt_status_test status);
 
 /*
- * Whether Emu68 says that every address at the root of the tree is a 68k address
- * ("guest-ranges" in /emu68).  Without it the tree comes from an older Emu68, and
- * the address helpers below run in their legacy mode, which each describes.
+ * Returns TRUE if the addresses at the root of the tree are 68k addresses ("guest-ranges" in
+ * /emu68). If not, the tree comes from an older Emu68, and the functions below that return
+ * addresses use a legacy mode, described with each of them.
  */
 BOOL DT_HasGuestRanges(APTR DeviceTreeBase);
 
-/* The path an entry of /aliases names; NULL if there is no such alias. */
+/* Returns the path that an entry of /aliases contains, e.g. "ethernet0"; NULL if there is none. */
 CONST_STRPTR DT_GetAlias(APTR DeviceTreeBase, CONST_STRPTR alias);
 
-/* The node at or below @key whose "phandle" is @phandle; NULL if none. */
+/* Returns the node with the given phandle. Only @key and the nodes below it are searched. */
 APTR DT_FindByPHandle(APTR DeviceTreeBase, APTR key, u32 phandle);
 
 /*
- * The address the 68k side reaches a node's registers at: the address of the
- * @index-th "reg" record, translated through the "ranges" of every bus from the
- * node's parent up to the root.  NULL if there is no such record, a bus on the
- * way does not map it, or the result does not fit 32 bits.
+ * Returns the 68k address of a register block of the device. @index is the index of the "reg"
+ * entry, starting at 0. NULL if there is no such entry, if a bus between the device and the root
+ * does not map its first byte, or if the address is above 4 GiB.
  *
- * Legacy mode: an old Emu68 put 68k addresses into the "ranges" of /soc and /scb
- * alone, so a device under any other bus has none: NULL, not its host address.
+ * Legacy mode: an old Emu68 has 68k addresses only in the "ranges" of /soc and /scb. For a
+ * device on any other bus the result is NULL.
  */
 APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index);
 
 /*
- * As DT_GetBaseAddressVirtual(), for the @len bytes at @addr as the children of
- * the node @bus see them: one record of each bus on the way has to map them all.
- * On a PCI bus @addr is a memory address; I/O addresses cannot be translated.  For the
- * window of a PCI host bridge.
+ * Translates a bus address to a 68k address, e.g. for the memory window of a PCI host bridge.
+ * @bus is the node of the bus, @addr the address on it and @len the size of the block in bytes.
+ * NULL if not all of the block is mapped. For PCI, @addr is an address in memory space; I/O
+ * addresses cannot be translated. The legacy mode is that of DT_GetBaseAddressVirtual().
  */
 APTR DT_GetBusAddressVirtual(APTR DeviceTreeBase, APTR bus, u64 addr, u64 len);
 
@@ -223,33 +220,42 @@ BOOL DT_GetClock(APTR DeviceTreeBase, struct clock *clock);
 APTR DT_GetDebugPort(APTR DeviceTreeBase);
 
 /*
- * An interrupt as the interrupt controller it arrives at knows it: the controller's
- * node and a "specifier", cells whose meaning is that controller's own.  A GIC has
- * <type number flags>, the Pi 3's controller <bank line>, the Pi 5's RP1 <line type>.
+ * An interrupt: the interrupt controller and an "interrupt specifier". The controller defines
+ * the length and the format of the specifier. For a GIC it is <type number flags>, for the
+ * controller of a Pi 3 <bank line>, and for the RP1 of a Pi 5 <line type>.
  */
 struct dt_interrupt
 {
-	APTR controller;		 /* the controller's node */
-	const __be32 *specifier; /* the interrupt's cells, in the tree: valid as long as the tree is */
-	u32 cells;				 /* how many they are, the controller's #interrupt-cells */
+	APTR controller;		 /* the node of the controller */
+	const __be32 *specifier; /* the interrupt specifier, an array in the device tree. Read-only */
+	u32 cells;				 /* the number of cells in the specifier */
 };
 
 /*
- * The @index-th interrupt of a node, from its "interrupts-extended" or "interrupts",
- * through the "interrupt-map" of every bus on the way (a PCI host bridge has one).
- * FALSE, @interrupt untouched, if there is no such interrupt, a map has no entry for
- * it, or the way does not end at an interrupt controller.
+ * Gets an interrupt of the device. @index is the index of the interrupt, starting at 0. FALSE,
+ * @interrupt unchanged, if the node has no such interrupt or if the interrupt does not arrive at
+ * a controller.
  *
- * The first controller is the answer.  Where its own interrupt goes, as from the RP1
- * to the GIC, is up to the code that drives it.
+ * A controller can itself be connected to another one, e.g. that of the RP1 to the GIC. The
+ * result is the one closest to the device.
  */
 BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt);
 
 /*
- * The same for a PCI device, which has no node: the pin @pin (1 = INTA to 4 = INTD)
- * of the device @devfn (device << 3 | function) on the root bus of the host bridge
- * @bridge.  For a device behind further bridges the caller passes the pin and the
- * device those bridges present on the root bus.
+ * Gets the interrupt of a PCI device, which has no node in the tree:
+ *
+ *     bridge    the node of the PCI host bridge
+ *     devfn     device and function number on the root bus: device << 3 | function
+ *     pin       interrupt pin, 1 (INTA) to 4 (INTD)
+ *
+ * For a device behind PCI-to-PCI bridges, pass the devfn of the bridge on the root bus, and the
+ * pin on which the interrupt arrives there. The caller has to calculate this pin. For each
+ * bridge between the device and the root bus:
+ *
+ *     pin = (pin - 1 + device number) % 4 + 1
+ *
+ * The device number is that of the device itself for the first bridge, and that of the previous
+ * bridge for each further one.
  */
 BOOL DT_ResolvePciInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt);
 

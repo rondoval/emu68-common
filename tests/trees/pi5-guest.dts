@@ -4,8 +4,7 @@
  * (emu68-driver-stack/docs/devicetree-contract.md): the overrides of its
  * sections 5.5 to 5.7, value for value.
  *
- * The /emu68/bcm2712-* nodes stay, as section 8.4 keeps them for a while. V3D has no
- * record: no driver of ours reads it.
+ * The /emu68/bcm2712-* nodes stay, as section 8.4 keeps them for a while.
  */
 /include/ "pi5.dts"
 
@@ -15,7 +14,14 @@
 	};
 
 	axi {   /* #address-cells = <2>, #size-cells = <2> */
+		/* One record for each block Emu68 maps inside the firmware's records (R2). Those of /soc
+		 * are among them, at the same 68k addresses. */
 		ranges = <0x10 0x00000000  0x0 0xf6000000  0x0 0x02000000>,  /* the SoC's peripherals */
+		         <0x10 0x02000000  0x0 0xf2c00000  0x0 0x00004000>,  /* V3D: hub */
+		         <0x10 0x02008000  0x0 0xf2c04000  0x0 0x00006000>,  /* V3D: core */
+		         <0x10 0x02030000  0x0 0xf2c0c000  0x0 0x00001000>,  /* V3D: SMS */
+		         <0x10 0x7c000000  0x0 0xf4000000  0x0 0x02000000>,  /* the block of /soc */
+		         <0x10 0x7fff9000  0x0 0xf2480000  0x0 0x00003000>,  /* the GIC of /soc */
 		         <0x1b 0x00000000  0x0 0x80000000  0x0 0x30000000>,  /* the PCIe1 window */
 		         <0x1f 0x00000000  0x0 0xf3000000  0x0 0x00400000>;  /* the RP1 */
 		dma-ranges = <0x0 0x01000000  0x0 0x01000000  0x0 0x77000000>;
@@ -43,6 +49,9 @@
 				pio@178000 {
 					status = "reserved";                    /* runs the bus protocol */
 				};
+				mailbox@8000 {
+					status = "reserved";                    /* the way to set up the pio */
+				};
 			};
 		};
 		msi-controller@1000130000 {
@@ -52,6 +61,9 @@
 
 	soc@107c000000 {        /* #address-cells = <1>, #size-cells = <1> */
 		ranges = <0x00000000  0x0 0xf6000000  0x02000000>,  /* the block of /axi's first record: reset controllers, SD */
+		         <0x02000000  0x0 0xf2c00000  0x00004000>,  /* V3D, as on /axi */
+		         <0x02008000  0x0 0xf2c04000  0x00006000>,
+		         <0x02030000  0x0 0xf2c0c000  0x00001000>,
 		         <0x7c000000  0x0 0xf4000000  0x02000000>,  /* mailbox, system timer and the rest */
 		         <0x7fff9000  0x0 0xf2480000  0x00003000>;  /* the GIC, where the kernel maps it today */
 
@@ -63,6 +75,7 @@
 	/* R1: a node directly under the root has its own reg in 68k addresses */
 	hvs@107c580000 {
 		reg = <0x0 0xf4580000  0x0 0x0001a000>;
+		status = "okay";                                    /* the videocore overlay is loaded (R8) */
 	};
 
 	/* The regions of 5.6, where /emu68 has them too: Emu68 writes both forms for a while. */

@@ -11,14 +11,14 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <devtree.h>
+#include <debugline.h>
 
 #define LINE_BYTES 512u         /* the longest line echoed to the debug log, or a check's detail */
 #define KEY_BYTES 96u           /* kv_at()'s key */
 #define TENTHS 10u              /* kv_fixed1() prints one decimal */
 
 static const char *toolName;       /* the debug log's prefix; NULL without kv_debug_log() */
-static volatile UBYTE *debugPort; /* Emu68 logs every byte written here; set by kv_debug_log() */
+static APTR deviceTree;            /* devicetree.resource, which names the ports of Emu68's log; set by kv_debug_log() */
 static BOOL traceOn;               /* every line goes to the debug log too */
 static ULONG checksMade;
 static ULONG checksFailed;
@@ -38,13 +38,23 @@ void __chkabort(void)
 }
 
 /**
- * debug_text() - Write a text to Emu68's debug log, as it is.
+ * log_line() - Write "[tool] <start><text><end>" to Emu68's debug log.
+ * @start: what goes before the text.
  * @text: the text.
+ * @end: what follows it.
  */
-static void debug_text(const char *text)
+static void log_line(const char *start, const char *text, const char *end)
 {
-    while (*text != 0)
-        *debugPort = (UBYTE)*text++;
+    struct debug_line line;
+
+    debug_line_begin(&line, deviceTree);
+    debug_line_puts(&line, "[");
+    debug_line_puts(&line, toolName);
+    debug_line_puts(&line, "] ");
+    debug_line_puts(&line, start);
+    debug_line_puts(&line, text);
+    debug_line_puts(&line, end);
+    debug_line_end(&line);
 }
 
 /**
@@ -60,12 +70,7 @@ static void emit_arguments(const char *format, va_list arguments)
     fputs(line, stdout);
     fflush(stdout);
     if (traceOn)
-    {
-        debug_text("[");
-        debug_text(toolName);
-        debug_text("] ");
-        debug_text(line);
-    }
+        log_line("", line, "");
 }
 
 /**
@@ -88,20 +93,16 @@ static __attribute__((format(printf, 1, 2))) void emit(const char *format, ...)
  * @arguments: its command line, with its newline or without.
  * @trace: TRUE to echo every line printed to the log as well.
  *
- * Only for a program on a real machine: nothing answers at the debug port
+ * Only for a program on a real machine: nothing answers at the log's ports
  * under vamos.
  */
 void kv_debug_log(const char *tool, const char *arguments, BOOL trace)
 {
-    debugPort = DT_GetDebugPort(OpenResource((CONST_STRPTR) "devicetree.resource"));
+    deviceTree = OpenResource((CONST_STRPTR) "devicetree.resource");
     toolName = tool;
     traceOn = trace;
-    debug_text("[");
-    debug_text(tool);
-    debug_text("] begin ");
-    debug_text(arguments);
-    if (arguments[0] == 0 || arguments[strlen(arguments) - 1u] != '\n')
-        debug_text("\n");
+    BOOL ended = arguments[0] != 0 && arguments[strlen(arguments) - 1u] == '\n';
+    log_line("begin ", arguments, ended ? "" : "\n");
 }
 
 /**
@@ -283,8 +284,8 @@ int kv_end(int rc)
     if (toolName != NULL)
     {
         char mark[LINE_BYTES];
-        snprintf(mark, sizeof(mark), "[%s] end rc=%d\n", toolName, rc);
-        debug_text(mark);
+        snprintf(mark, sizeof(mark), "end rc=%d\n", rc);
+        log_line("", mark, "");
     }
     return rc;
 }

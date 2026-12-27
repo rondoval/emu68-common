@@ -18,7 +18,7 @@
 #include <exec/execbase.h>
 
 #include <debug.h>
-#include <devtree.h>
+#include <debugline.h>
 #include <format.h>
 
 #ifdef DEBUG_SERIAL
@@ -43,54 +43,37 @@ static void debug_putch(UBYTE data, APTR port)
 }
 
 /**
- * debug_port() - Tell what debug_putch() writes to.
- *
- * Return: NULL; the serial sink needs no address.
- */
-static APTR debug_port(void)
-{
-	return NULL;
-}
-
-#else
-
-/**
- * debug_putch() - Print one character on the Pi's console.
- * @data: the character.
- * @port: Emu68's debug port, which takes it.
- */
-static void debug_putch(UBYTE data, APTR port)
-{
-	*(volatile UBYTE *)port = data;
-}
-
-/**
- * debug_port() - Find Emu68's debug port, for one line.
- *
- * A module in ROM has nowhere to keep the address, and a print has no context that could
- * carry it.  The lookup only reads memory, so it may run in an interrupt.  It does not
- * Forbid(): resources are added, but none goes away.
- *
- * Return: the port's address.
- */
-static APTR debug_port(void)
-{
-	struct ExecBase *SysBase = *(struct ExecBase **)4UL;
-
-	return DT_GetDebugPort(FindName(&SysBase->ResourceList, (CONST_STRPTR) "devicetree.resource"));
-}
-
-#endif /* DEBUG_SERIAL */
-
-/**
  * debug_vprintf() - Print formatted text to the debug sink.
  * @fmt: the format (format.h).
  * @args: its arguments.
  */
 void debug_vprintf(const char *fmt, va_list args)
 {
-	fmt_vformat(debug_putch, debug_port(), (CONST_STRPTR)fmt, args);
+	fmt_vformat(debug_putch, NULL, (CONST_STRPTR)fmt, args);
 }
+
+#else
+
+/**
+ * debug_vprintf() - Print formatted text to the debug sink.
+ * @fmt: the format (format.h).
+ * @args: its arguments.
+ *
+ * A module in ROM has nowhere to keep the address of Emu68's port, and a print has no context that could
+ * carry it, so every call looks it up.  The lookup only reads memory, so it may run in an interrupt.  It
+ * does not Forbid(): resources are added, but none goes away.
+ */
+void debug_vprintf(const char *fmt, va_list args)
+{
+	struct ExecBase *SysBase = *(struct ExecBase **)4UL;
+	struct debug_line line;
+
+	debug_line_begin(&line, FindName(&SysBase->ResourceList, (CONST_STRPTR) "devicetree.resource"));
+	fmt_vformat(debug_line_putch, &line, (CONST_STRPTR)fmt, args);
+	debug_line_end(&line);
+}
+
+#endif /* DEBUG_SERIAL */
 
 /**
  * PrintPistorm() - Print formatted text to the debug sink.

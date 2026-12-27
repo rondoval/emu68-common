@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0 OR GPL-2.0+
 /*
  * What our drivers need besides the calls that devicetree.resource 2.0 has too: Emu68's memory regions,
- * free pins and DMA channels, the clock, the debug port, and the interrupt numbers of gic400.library.
+ * free pins and DMA channels, the clock, the ports of the log, and the interrupt numbers of gic400.library.
  */
 #include "translate.h"
 #include "legacy.h"
@@ -265,25 +265,49 @@ BOOL DT_GetClock(APTR DeviceTreeBase, struct clock *clock)
 	return dt_get_system_timer(DeviceTreeBase, clock) || dt_get_hpet(DeviceTreeBase, clock);
 }
 
-/* ---- The debug port ---- */
+/* ---- The ports of the log ---- */
 
 /**
- * DT_GetDebugPort() - Get the address of Emu68's debug port.
+ * dt_diag_port() - Read the address of a port from /emu68/diag.
  * @DeviceTreeBase: devicetree.resource, or NULL.
+ * @name: the property.
+ * @missing: the value to return without the resource, the node or the property.
  *
  * It must not print anything, because every debug print calls it.
+ *
+ * Return: the address, or @missing.
+ */
+static APTR dt_diag_port(APTR DeviceTreeBase, const char *name, u32 missing)
+{
+	if (DeviceTreeBase == NULL)
+		return (APTR)missing;
+
+	APTR key = DT_OpenKey((CONST_STRPTR) "/emu68/diag");
+	const u32 port = dt_property_value(DeviceTreeBase, key, name, missing);
+	DT_CloseKey(key);
+	return (APTR)port;
+}
+
+/**
+ * DT_GetDebugPort() - Get the address of Emu68's debug port, which takes single bytes.
+ * @DeviceTreeBase: devicetree.resource, or NULL.
  *
  * Return: the address.
  */
 APTR DT_GetDebugPort(APTR DeviceTreeBase)
 {
-	if (DeviceTreeBase == NULL)
-		return (APTR)DT_LEGACY_DEBUG_PORT;
+	return dt_diag_port(DeviceTreeBase, "debug-port", DT_LEGACY_DEBUG_PORT);
+}
 
-	APTR key = DT_OpenKey((CONST_STRPTR) "/emu68/diag");
-	const u32 port = dt_property_value(DeviceTreeBase, key, "debug-port", DT_LEGACY_DEBUG_PORT);
-	DT_CloseKey(key);
-	return (APTR)port;
+/**
+ * DT_GetDebugStringPort() - Get the address of Emu68's string port, which takes the address of a text.
+ * @DeviceTreeBase: devicetree.resource, or NULL.
+ *
+ * Return: the address; NULL if this Emu68 has no such port.
+ */
+APTR DT_GetDebugStringPort(APTR DeviceTreeBase)
+{
+	return dt_diag_port(DeviceTreeBase, "putmsg-addr", 0);
 }
 
 /* ---- Interrupt numbers of the GIC ---- */

@@ -39,7 +39,7 @@
  *     guest                   DT_HasGuestRanges(), whatever the node
  *     resource                whether the fake exec's OpenResource() finds the served tree, and nothing else
  *     clock                   DT_GetClock(), whatever the node
- *     debug-port              DT_GetDebugPort(), whatever the node
+ *     debug-port              DT_GetDebugPort() and DT_GetDebugStringPort(), whatever the node
  *
  * Steps for a clock whose registers are a block of memory:
  *
@@ -533,7 +533,7 @@ static BOOL step_delay(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * step_debug_port() - Ask where Emu68's debug port is.
+ * step_debug_port() - Ask where the ports of Emu68's log are.
  * @context: the program's state.
  * @prefix: the step's prefix.
  * @operands: none.
@@ -544,7 +544,10 @@ static BOOL step_debug_port(void *context, const char *prefix, const char *opera
 {
     struct Tree *tree = context;
 
+    APTR strings = DT_GetDebugStringPort(tree->DeviceTreeBase);
+
     print_answer(prefix, ".port", TRUE, (ULONG)DT_GetDebugPort(tree->DeviceTreeBase));
+    print_answer(prefix, ".strings", strings != NULL, (ULONG)strings);
     return operands == NULL;
 }
 

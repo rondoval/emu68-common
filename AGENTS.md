@@ -37,7 +37,7 @@ sink and is exported to every consumer via the installed
 EMU68_CONFIGURE_ARGS="-DEMU68_DEBUG_BACKEND=serial" ./scripts/docker-build.sh
 ```
 
-- `pistorm`: `fmt_vformat` writes each character to Emu68's debug port. `src/debug.c` looks its address up in the device tree for every line, as a ROM module has nowhere to keep it.
+- `pistorm`: `fmt_vformat` fills a 128-byte buffer on the stack, and `src/debugline.c` writes it to Emu68's string port. `src/debug.c` looks the port up in the device tree for every print, as a ROM module has nowhere to keep it. Without the port, each character goes to the debug port. The same holds for a stack in Chip RAM, which an interrupt's may be: Emu68 reads the string inside its exception handler and cannot take a second exception there, so never write the address of a text below 16 MiB to that port.
 - `serial`: `fmt_vformat` hands each character to Exec `RawPutChar`, the `kprintf` path
   (the serial port, or Sashimi and the like). It reads SysBase from address 4.
 - `off`: logging compiled out.

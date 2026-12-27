@@ -636,6 +636,14 @@ def test_the_debug_port_is_where_emu68_says(ask, tree, port):
     assert number(ask(tree, "debug-port")[0]["port"]) == port
 
 
+@pytest.mark.parametrize("tree, port", [
+    ("cm4-guest", 0xBFFF04), ("pi5", 0xBFFF04),
+    ("cm4", None), ("pi3", None), ("shapes", None), ("timer-lost", None),   # an Emu68 without a string port
+])
+def test_the_string_port_is_where_emu68_says_or_nowhere(ask, tree, port):
+    assert number(ask(tree, "debug-port")[0]["strings"]) == port
+
+
 def test_the_resource_opens_a_node_without_its_unit_address(ask):
     (step,) = ask("pi5", "open=/soc")
     assert step["node"] == "soc@107c000000"

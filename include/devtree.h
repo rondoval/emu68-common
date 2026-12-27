@@ -220,6 +220,13 @@ BOOL DT_GetClock(APTR DeviceTreeBase, struct clock *clock);
 APTR DT_GetDebugPort(APTR DeviceTreeBase);
 
 /*
+ * Emu68's string port ("putmsg-addr" in /emu68/diag): a longword written there is the address of a string
+ * that ends with a NUL, and all of it goes to the log. NULL if this Emu68 has no such port. The string must
+ * not be in Chip RAM: debugline.h says why, and has the code that writes to either port.
+ */
+APTR DT_GetDebugStringPort(APTR DeviceTreeBase);
+
+/*
  * An interrupt: the interrupt controller and an "interrupt specifier". The controller defines
  * the length and the format of the specifier. For a GIC it is <type number flags>, for the
  * controller of a Pi 3 <bank line>, and for the RP1 of a Pi 5 <line type>.

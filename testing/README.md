@@ -149,8 +149,8 @@ proves first is its business. Two things a suite can add:
 ## Its own tests
 
 `emu68-common/tests/run.sh host`: the package on recorded inputs and a scripted agent
-(`unit/`), LogicSelf, memcheck, prefscheck, bitcheck, LogicDevtree, LogicFeatures and
-LogicDmaMem (`include/dma_mem.h`) under vamos (`logic/`), and the
+(`unit/`), LogicSelf, memcheck, prefscheck, bitcheck, LogicDevtree, LogicFeatures,
+LogicDmaMem (`include/dma_mem.h`) and LogicDebugLine (`include/debugline.h`) under vamos (`logic/`), and the
 code gates over the harness's C and the suite's logic programs, and the check for addresses in all of
 emu68-common's sources (`gates/`). No Amiga. It needs the
 stack built once (`scripts/docker-build.sh`), for the programs it runs, and `dtc` (Debian and

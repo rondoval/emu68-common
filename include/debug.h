@@ -20,11 +20,12 @@
 
 /*
  * Both backends format with fmt_vformat (format.h: C argument rules, so %d/%u/%x
- * read the whole 32-bit value; no Exec call) and differ only in where each byte
+ * read the whole 32-bit value; no Exec call) and differ only in where the text
  * goes:
- *   pistorm - Emu68's debug port: an address that Emu68 traps and prints on the
- *             Pi console.  Looked up in the device tree for every call, as neither
- *             a module in ROM nor a print has a place to keep it.
+ *   pistorm - Emu68's log on the Pi console: whole strings on an Emu68 with a port
+ *             for them, single bytes on an older one (debugline.h).  The port is
+ *             looked up in the device tree for every call, as neither a module in
+ *             ROM nor a print has a place to keep it.
  *   serial  - Exec's RawPutChar (private LVO -516, the kprintf path), so
  *             anything that redirects it (Sashimi and the like) sees the output;
  *             otherwise it goes to the serial port at the system's baud rate.

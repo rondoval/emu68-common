@@ -33,3 +33,15 @@ emu68_logic_program(LogicDmaMem
 emu68_logic_program(LogicDtCalls
     SOURCES dtcalls.c
     OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes)
+
+# LogicDebugLine: what a print writes to the ports of Emu68's log (debugline.h). debug.c, debugline.c and
+# kv.c are built into it with debugport.h, which records the writes and brings the tree. debug.c is built
+# with the pistorm sink, whatever the stack's backend is.
+emu68_logic_program(LogicDebugLine
+    SOURCES debugline.c ${PROJECT_SOURCE_DIR}/src/debugline.c ${PROJECT_SOURCE_DIR}/src/debug.c
+            ${PROJECT_SOURCE_DIR}/testing/src/kv.c
+    OPTIONS -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -Wstrict-prototypes
+            -UDEBUG_SERIAL -UPROFILE -UDEBUG -UTRACE)
+set_source_files_properties(${PROJECT_SOURCE_DIR}/src/debugline.c ${PROJECT_SOURCE_DIR}/src/debug.c
+    ${PROJECT_SOURCE_DIR}/testing/src/kv.c PROPERTIES
+    COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/debugport.h;-DDEBUG_SINK")

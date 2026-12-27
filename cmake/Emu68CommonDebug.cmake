@@ -7,7 +7,7 @@
 # Sink - EMU68_DEBUG_BACKEND.  A stack-wide property (one libcommon.a is shared
 # by every component), so it is set once at the top-level build:
 #
-#   pistorm (default) - magic 0xdeadbeef trap (Emu68/PiStorm).
+#   pistorm (default) - Emu68's log, through the ports its device tree names.
 #   serial            - Exec RawPutChar, the kprintf path: the serial port, or
 #                       whatever redirects it (Sashimi and the like).
 #   off               - no sink at all; every tier below is forced silent.

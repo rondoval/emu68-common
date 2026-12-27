@@ -34,6 +34,7 @@ enum ExecLvo : LONG
     LVO_REMOVE = -252,   /* RemoveMinNode too */
     LVO_REM_HEAD = -258, /* RemHeadMinList too */
     LVO_REM_TAIL = -264, /* RemTailMinList too */
+    LVO_ENQUEUE = -270,
     LVO_FIND_TASK = -294,
     LVO_SIGNAL = -324,
     LVO_PUT_MSG = -366,
@@ -324,6 +325,20 @@ static void stub_add_tail(struct MinList *list asm("a0"), struct MinNode *node a
 }
 
 /**
+ * stub_enqueue() - Enqueue(): behind every node of the same ln_Pri or a higher one.
+ * @list: the list, kept in this order.
+ * @node: the node.
+ */
+static void stub_enqueue(struct List *list asm("a0"), struct Node *node asm("a1"))
+{
+    struct Node *next = list->lh_Head;
+
+    while (next->ln_Succ != NULL && next->ln_Pri >= node->ln_Pri)
+        next = next->ln_Succ;
+    stub_insert((struct MinList *)list, (struct MinNode *)node, (struct MinNode *)next->ln_Pred);
+}
+
+/**
  * stub_remove() - Remove() and RemoveMinNode().
  * @node: the node.
  */
@@ -546,6 +561,7 @@ static const struct FakeFunction execFunctions[] = {
     {LVO_REMOVE, (APTR)stub_remove},
     {LVO_REM_HEAD, (APTR)stub_rem_head},
     {LVO_REM_TAIL, (APTR)stub_rem_tail},
+    {LVO_ENQUEUE, (APTR)stub_enqueue},
     {LVO_FIND_TASK, (APTR)stub_find_task},
     {LVO_SIGNAL, (APTR)stub_signal},
     {LVO_PUT_MSG, (APTR)stub_put_msg},

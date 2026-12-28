@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from emu68test.devices import (BRIDGE_WINDOWS, CM4_GIC, CM4_GUEST_RAM, DEVICES, LOOKUPS, PI3_VCHIQ, RP1, SLOT_PINS,
-                               UNREACHED, VC7, Device, Line, Window)
+from emu68test.devices import (BRIDGE_WINDOWS, CM4_GIC, CM4_GUEST_RAM, DEVICES, LOOKUPS, PI3_REGIONS_SOC,
+                               PI3_REGISTERS, PI3_VCHIQ, RP1, SLOT_PINS, UNREACHED, VC7, Device, Line, Window)
 from emu68test.results import RC_ENVIRONMENT
 
 pytestmark = pytest.mark.logic
@@ -28,7 +28,7 @@ MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow",     # for one qu
            "hpet", "hpet-both", "hpet-off", "hpet-today")
 
 FACTS = ("compatible", "reg", "irq", "lines", "dma")
-MOST_WINDOWS = 4        # more than any device of the trees has
+MOST_WINDOWS = 10        # more than any device of the trees has
 
 
 def cases() -> list:
@@ -149,11 +149,11 @@ def test_a_window_larger_than_its_record_has_no_address(ask):
     assert [number(step["address"]) for step in (whole, over, none, no_bus)] == [0xFBFFF000, None, None, None]
 
 
-@pytest.mark.parametrize("tree", ["pi3-regions", "pi3-guest"])
-def test_emu68s_regions_above_memory_are_within_reach(ask, tree):
+@pytest.mark.parametrize("tree, registers", [("pi3-regions", ()), ("pi3-guest", PI3_REGISTERS)])
+def test_emu68s_regions_above_memory_are_within_reach(ask, tree, registers):
     """A board with 1 GiB: vchiq's pool in the cma zone and the RTG memory lie above the end of /memory, and the
-    VideoCore reaches them. Chip RAM and what lies above the regions stay out."""
-    assert windows(ask, tree, PI3_VCHIQ) == (Window(0x01000000, 0x3A600000, 0xC1000000),)
+    VideoCore reaches them. Chip RAM and other memory above the regions stay out."""
+    assert windows(ask, tree, PI3_VCHIQ) == PI3_REGIONS_SOC + registers
 
 
 def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -> set[str]:

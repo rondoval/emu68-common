@@ -17,7 +17,7 @@ PROGRAM = "tests/logic/LogicDtCalls"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
 GUEST = ("cm4-guest", "pi5-guest", "pi3-guest")
 OK, NO_GUEST_RANGES, NOT_FOUND, NOT_MAPPED = range(4)      # DTERR_
-MOST_RANGES = 4
+MOST_RANGES = 10     # more than any device of the trees has
 
 
 @pytest.fixture(scope="session")

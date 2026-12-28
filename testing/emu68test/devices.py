@@ -59,7 +59,20 @@ PI5_RAM = (Window(0x01000000, 0x78000000, 0x01000000),)
 PI5_RP1 = (Window(0x01000000, 0x78000000, 0x10_01000000),   # the RP1's bus has the RAM at two addresses
            Window(0x01000000, 0x78000000, 0x01000000))
 PI3_SOC = (Window(0x01000000, 0x3B400000, 0xC1000000),)
-PI3_GUEST_SOC = (Window(0x01000000, 0x3A600000, 0xC1000000),)     # to the end of the last region, above /memory
+PI3_REGIONS_SOC = (Window(0x01000000, 0x3A600000, 0xC1000000),)   # to the end of the last region, above /memory
+# On a guest tree the registers follow, at their 68k addresses: the firmware's records for them, cut to what Emu68 maps.
+CM4_GUEST_SOC = (*CM4_SOC, Window(0xFC000000, 0xFE000000, 0x7C000000), Window(0xF2000000, 0xF3800000, 0x7E000000))
+CM4_GUEST_SCB = (*CM4_GUEST_RAM,                                    # /scb has them at two addresses
+                 Window(0xFC000000, 0xFE000000, 0x4_7C000000), Window(0xF2000000, 0xF3800000, 0x4_7E000000),
+                 Window(0xFC000000, 0xFE000000, 0xFC000000), Window(0xF2000000, 0xF3800000, 0xFE000000),
+                 Window(0xFE800000, 0xFF000000, 0xFF800000))
+PI5_GUEST_AXI = (*PI5_RAM,
+                 Window(0xF6000000, 0xF8000000, 0x10_00000000), Window(0xF2C00000, 0xF2C04000, 0x10_02000000),
+                 Window(0xF2C04000, 0xF2C0A000, 0x10_02008000), Window(0xF2C0C000, 0xF2C0D000, 0x10_02030000),
+                 Window(0xF4000000, 0xF6000000, 0x10_7C000000), Window(0xF2480000, 0xF2483000, 0x10_7FFF9000),
+                 Window(0x80000000, 0xB0000000, 0x1B_00000000), Window(0xF3000000, 0xF3400000, 0x1F_00000000))
+PI5_GUEST_RP1 = (*PI5_RP1, Window(0xF3000000, 0xF3400000, 0xC0_40000000))   # its own registers
+PI3_REGISTERS = (Window(0xF2000000, 0xF3000000, 0x7E000000),)
 UNREACHED = (None,)     # asked, and there is none
 
 
@@ -77,20 +90,24 @@ CM4_HEVC = "find=brcm,bcm2711-hevc-dec"         # as rpivid.codec does
 PI5_HEVC = "find=brcm,bcm2712-hevc-dec"
 CM4_XHCI = "find=generic-xhci"
 
-# The same on both forms of the CM4's tree: the first window of /soc never moves.
-CM4_BOTH = (
-    Device("vchiq", CM4_VCHIQ, "brcm,bcm2711-vchiq", (0xF200B840,), (66,), CM4_SOC,
-           lines(CM4_GIC, (0, 34, 4))),
-    Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (65,), CM4_SOC),
-    Device("gpio", "alias=gpio", "brcm,bcm2711-gpio", (0xF2200000,), (145, 146)),
-    Device("uart", "alias=uart0", "arm,pl011", (0xF2201000,), (153,)),
-    Device("timer", "open=/soc/timer@7e003000", "brcm,bcm2835-system-timer", (0xF2003000,), (96, 97, 98, 99)),
-)
+
+def cm4_both(reach: tuple[Window, ...]) -> tuple[Device, ...]:
+    """The same on both forms of the CM4's tree but for dma-ranges: the first window of /soc never moves."""
+    return (
+        Device("vchiq", CM4_VCHIQ, "brcm,bcm2711-vchiq", (0xF200B840,), (66,), reach,
+               lines(CM4_GIC, (0, 34, 4))),
+        Device("mailbox", "alias=mailbox", "brcm,bcm2835-mbox", (0xF200B880,), (65,), reach),
+        Device("gpio", "alias=gpio", "brcm,bcm2711-gpio", (0xF2200000,), (145, 146)),
+        Device("uart", "alias=uart0", "arm,pl011", (0xF2201000,), (153,)),
+        Device("timer", "open=/soc/timer@7e003000", "brcm,bcm2835-system-timer", (0xF2003000,), (96, 97, 98, 99)),
+    )
+
+
 PI5_COMPATIBLE_XHCI = "snps,dwc3"
 
 DEVICES: dict[str, tuple[Device, ...]] = {
     "cm4": (
-        *CM4_BOTH,
+        *cm4_both(CM4_SOC),
         Device("gic", "phandle=1", "arm,gic-400", (0xF5841000, 0xF5842000), (25,)),
         Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xF7580000,), (189, 190), CM4_RAM),
         Device("xhci", CM4_XHCI, "generic-xhci", (0xF89C0000,), (208,), CM4_RAM),
@@ -100,12 +117,12 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (None,), (158,), CM4_RAM),
     ),
     "cm4-guest": (
-        *CM4_BOTH,
+        *cm4_both(CM4_GUEST_SOC),
         Device("gic", "phandle=1", "arm,gic-400", (0xFE841000, 0xFE842000), (25,)),
-        Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xFD580000,), (189, 190), CM4_GUEST_RAM),
-        Device("xhci", CM4_XHCI, "generic-xhci", (0xF29C0000,), (208,), CM4_GUEST_RAM),
-        Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xFD500000,), (179, 180), CM4_GUEST_RAM),
-        Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_GUEST_RAM),
+        Device("genet", "alias=ethernet0", "brcm,bcm2711-genet-v5", (0xFD580000,), (189, 190), CM4_GUEST_SCB),
+        Device("xhci", CM4_XHCI, "generic-xhci", (0xF29C0000,), (208,), CM4_GUEST_SCB),
+        Device("pcie", "alias=pcie0", "brcm,bcm2711-pcie", (0xFD500000,), (179, 180), CM4_GUEST_SCB),
+        Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_GUEST_SCB),
         Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (0xF2340000,), (158,), CM4_GUEST_RAM),
     ),
     # The PI5's beta kernel: no ranges lead to a 68k address, so there is no register address to answer.
@@ -114,6 +131,7 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         # By its path: until mailbox.resource finds this node, the alias leads to /emu68/bcm2712-mbox (8.4)
         Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (None,), (65,), UNREACHED),
         Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (None,), (96, 97, 98, 99)),
+        Device("sd", "alias=mmc0", "brcm,bcm2712-sdhci", (None, None), (305,), UNREACHED),
         Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (None,)),
         Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (None,)),
         Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (None,), (255, 256), PI5_RAM),
@@ -128,18 +146,19 @@ DEVICES: dict[str, tuple[Device, ...]] = {
     # An RP1 interrupt is no GIC number: section 6 routes it (step 4e; xHCI 0, line 31, ends at GIC 191).
     "pi5-guest": (
         Device("gic", "phandle=1", "arm,gic-400", (0xF2480000, 0xF2481000), (25,)),
-        Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (0xF4013880,), (65,), UNREACHED),
+        Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (0xF4013880,), (65,), PI5_RAM),
         Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (0xF4003000,), (96, 97, 98, 99)),
         Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (0xF7504318,)),
         Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (0xF6119500,)),
-        Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (0xF6110000,), (255, 256), PI5_RAM),
-        Device("hevc", PI5_HEVC, "raspberrypi,hevc-dec", (0xF6800000, 0xF6840000), (130,), PI5_RAM),
-        Device("rp1-xhci0", f"open={RP1}/usb@200000", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_RP1,
+        Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (0xF6110000,), (255, 256), PI5_GUEST_AXI),
+        Device("hevc", PI5_HEVC, "raspberrypi,hevc-dec", (0xF6800000, 0xF6840000), (130,), PI5_GUEST_AXI),
+        Device("rp1-xhci0", f"open={RP1}/usb@200000", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_GUEST_RP1,
                lines("rp1", (31, 1))),
-        Device("rp1-xhci1", f"open={RP1}/usb@300000", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_RP1,
+        Device("rp1-xhci1", f"open={RP1}/usb@300000", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_GUEST_RP1,
                lines("rp1", (36, 1))),
         Device("rp1-gpio", f"open={RP1}/gpio@d0000", "raspberrypi,rp1-gpio", (0xF30D0000, 0xF30E0000, 0xF30F0000), (None,),
                lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
+        Device("sd", "alias=mmc0", "brcm,bcm2712-sdhci", (0xF6FFF000, 0xF6FFF400), (305,), PI5_RAM),
         # No driver of ours uses it: it is the one device directly under the root
         Device("hvs", "open=/hvs@107c580000", "brcm,bcm2712-hvs", (0xF4580000,)),
     ),
@@ -152,7 +171,7 @@ PI3_BOTH = (
     Device("timer", "open=/soc/timer@7e003000", "brcm,bcm2835-system-timer", (0xF2003000,), (None,),
            lines=lines(PI3_ARMCTRL, (1, 0), (1, 1), (1, 2), (1, 3))),
 )
-for pi3, reach in (("pi3", PI3_SOC), ("pi3-guest", PI3_GUEST_SOC)):
+for pi3, reach in (("pi3", PI3_SOC), ("pi3-guest", PI3_REGIONS_SOC + PI3_REGISTERS)):
     DEVICES[pi3] = (
         *PI3_BOTH,
         Device("vchiq", PI3_VCHIQ, "brcm,bcm2835-vchiq", (0xF200B840,), (None,), reach,

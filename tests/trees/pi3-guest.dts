@@ -14,8 +14,9 @@
 
 	soc {
 		/* R5: from the start of /memory to the end of the last region, which lies above
-		 * it. The kernel's second record, the peripherals at their host address, goes. */
-		dma-ranges = <0xc1000000  0x01000000  0x39600000>;
+		 * it. The kernel's second record, the peripherals, leads to their 68k address. */
+		dma-ranges = <0xc1000000  0x01000000  0x39600000>,
+		             <0x7e000000  0xf2000000  0x01000000>;
 
 		timer@7e003000 {
 			status = "okay";                        /* R8: a 68k driver may use it, whatever Linux does */

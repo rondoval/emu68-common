@@ -25,7 +25,7 @@ PROGRAM = "tests/logic/LogicDevtree"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
 TREES = ("cm4", "cm4-guest", "pi5", "pi5-guest", "pi3", "pi3-guest")
 MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow",     # for one question each; no device list
-           "hpet", "hpet-both", "hpet-off", "hpet-today")
+           "hpet", "hpet-both", "hpet-off", "hpet-today", "references")
 
 FACTS = ("compatible", "reg", "irq", "lines", "dma")
 MOST_WINDOWS = 10        # more than any device of the trees has
@@ -344,6 +344,24 @@ def test_any_whole_entry_of_compatible_matches_and_no_part_of_one(ask):
     assert [step["compatible"] for step in steps] == ["yes", "yes", "no", "no"]
 
 
+@pytest.mark.parametrize("tree, node, names", [
+    ("cm4", "alias=pcie0", ["brcm,bcm2711-pcie", "brcm,bcm7445-pcie"]),
+    ("shapes", "open=/names/cut", ["test,first", "test,second"]),
+    ("shapes", "open=/names/none", []),
+    ("shapes", "open=/names", []),
+    ("shapes", "open=/nothing", []),
+])
+def test_the_names_of_compatible_come_one_by_one(ask, tree, node, names):
+    """In the order of the list; an entry that the property cuts off before its NUL does not count."""
+    _, *steps = ask(tree, node, *(f"entry={index}" for index in range(len(names) + 2)))
+    assert [step["entry"] for step in steps] == [*names, "(null)", "(null)"]
+
+
+def test_a_name_that_the_property_cuts_off_does_not_match(ask):
+    _, *steps = ask("shapes", "open=/names/cut", "compatible=test,second", "compatible=test,cut")
+    assert [step["compatible"] for step in steps] == ["yes", "no"]
+
+
 @pytest.mark.parametrize("tree, base, size", [("cm4", "0x32000000", "0x02000000"), ("pi5", "0x3b000000", "0x02000000"),
                                               ("pi3", "none", "none")])
 def test_the_rtg_memory_is_found_where_emu68_sets_it(ask, tree, base, size):
@@ -433,6 +451,92 @@ def test_a_region_of_the_firmware_stays_only_where_the_68k_sees_it(ask, tree, na
 def test_todays_form_has_the_regions_of_the_firmware(ask, name):
     """So the test above asks for nodes that were there."""
     assert ask("pi5", f"open=/reserved-memory/{name}")[0]["node"] == name
+
+
+# The window of a block of memory, and references to other nodes.
+
+SOC = "open=/soc/gpio@7e200000"
+RAM_CM4 = Window(0x01000000, 0x40000000, 0xc1000000)
+
+
+@pytest.mark.parametrize("tree, node, block, expected", [
+    ("cm4-guest", SOC, "0x20000000,0x1000,32", RAM_CM4),
+    ("cm4-guest", SOC, "0x01000000,0x3f000000,32", RAM_CM4),        # all of it
+    ("cm4-guest", SOC, "0x01000000,0x3f000001,32", None),           # one byte more
+    ("cm4-guest", SOC, "0x00ffffff,1,32", None), ("cm4-guest", SOC, "0x3fffffff,1,32", RAM_CM4),
+    ("cm4-guest", SOC, "0x40000000,0,32", None), ("cm4-guest", SOC, "0x3fffffff,0,32", RAM_CM4),
+    ("cm4-guest", SOC, "0x20000000,0xffffffff,32", None),           # address + length does not fit in 32 bits
+    ("cm4-guest", SOC, "0x20000000,0x1000,31", None),               # the DMA addresses have 32 bits
+    ("cm4-guest", "open=/nothing", "0x20000000,0x1000,32", None),
+    *(("shapes", "open=/outer/pci/device@0", f"0x01000000,16,{bits}",
+       Window(0x01000000, 0x21000000, 0x8_01000000) if bits >= 36 else None) for bits in (0, 31, 32, 35, 36, 40, 63, 64, 99)),
+    # All of a window has to fit, not only the block: this one ends at 0xffffffff
+    ("shapes", "open=/open/device", "0,16,32", Window(0, 0xffffffff, 0)), ("shapes", "open=/open/device", "0,16,31", None),
+    # The second of two windows
+    ("shapes", "open=/split/device", "0x11000000,16,32", Window(0x10000000, 0x12000000, 0x80000000)),
+    ("shapes", "open=/split/device", "0x02000000,16,32", None),
+])
+def test_the_window_with_a_block(ask, tree, node, block, expected):
+    step = ask(tree, node, f"find-dma={block}")[1]
+    found = Window(int(step["start"], 16), int(step["end"], 16), int(step["bus"], 16)) if step["start"] != "none" else None
+    assert found == expected
+
+
+def test_todays_tree_has_a_window_for_a_block_too(ask):
+    """The legacy mode is CDT_GetDMARange()'s."""
+    _, block, first = ask("cm4", SOC, "find-dma=0x20000000,0x1000,32", "dma=0")
+    assert first["start"] != "none" and [block[part] for part in ("start", "end", "bus")] == [
+        first[part] for part in ("start", "end", "bus")]
+
+
+def reference(step: dict[str, str]) -> tuple[str, tuple[int, ...]] | None:
+    """What a reference= step printed: the node and its arguments."""
+    if step["key"] == "none":
+        assert step["args"] == "none"
+        return None
+    return step["key"], () if step["args"] == "none" else tuple(int(cell, 16) for cell in step["args"].split())
+
+
+CLOCKS = "/#clock-cells"
+PINS = "/#gpio-cells"
+
+
+@pytest.mark.parametrize("tree", ["cm4", "cm4-guest"])
+def test_the_references_that_drivers_follow(ask, tree):
+    _, phy, _, led, _, messages = ask(tree, "alias=ethernet0", "reference=0/phy-handle", "open=/leds/led-act",
+                                      "reference=0/gpios" + PINS, "alias=pcie0", "reference=0/msi-parent")
+    assert reference(phy) == ("ethernet-phy@0", ())
+    assert reference(led) == ("gpio@7e200000", (42, 0))
+    assert reference(messages) == ("pcie@7d500000", ())
+
+
+@pytest.mark.parametrize("asked, expected", [
+    ("0/mixed" + CLOCKS, ("clock-many", (7,))), ("1/mixed" + CLOCKS, ("clock-one", ())),
+    ("2/mixed" + CLOCKS, ("clock-many", (9,))), ("3/mixed" + CLOCKS, None), ("0xffffffff/mixed" + CLOCKS, None),
+    # An empty entry is one cell long and does not hide the next one
+    ("0/hole" + PINS, ("pins", (5, 0))), ("1/hole" + PINS, None), ("2/hole" + PINS, ("pins", (6, 1))),
+    ("0/short" + PINS, ("pins", (5, 0))), ("1/short" + PINS, None),
+    # Without the target the length of an entry is not known, and nothing after it can be read
+    ("0/lost" + PINS, ("pins", (5, 0))), ("1/lost" + PINS, None), ("2/lost" + PINS, None),
+    ("1/silent" + CLOCKS, None), ("2/silent" + CLOCKS, None), ("0/greedy" + CLOCKS, None),
+    # Phandles alone: each is one cell, whatever it refers to
+    ("0/plain", ("clock-one", ())), ("1/plain", None), ("2/plain", ("clock-many", ())), ("3/plain", None),
+    ("0/nothing", None), ("0/missing", None), ("0/byte", None),
+])
+def test_each_entry_is_as_long_as_its_target_says(ask, asked, expected):
+    """As of_parse_phandle_with_args() of Linux reads a list."""
+    assert reference(ask("references", "open=/user", f"reference={asked}")[1]) == expected
+
+
+def test_the_interrupts_behind_an_empty_entry_are_found(ask):
+    _, first, empty, last = ask("references", "open=/user", *(f"interrupt={index}" for index in range(3)))
+    assert [line(step) for step in (first, empty, last)] == [Line("controller", (1, 4)), None, Line("controller", (2, 8))]
+
+
+@pytest.mark.parametrize("asked, expected", [
+    ("number", 7), ("missing", 0xffffffff), ("nothing", 0xffffffff), ("byte", 0xffffffff)])
+def test_a_number_or_its_default(ask, asked, expected):
+    assert number(ask("references", "open=/user", f"cell={asked}")[1]["cell"]) == expected
 
 
 # What Emu68 and the firmware keep of a controller (5.7).

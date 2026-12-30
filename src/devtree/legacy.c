@@ -60,7 +60,7 @@ static BOOL dt_legacy_read_region(APTR DeviceTreeBase, const struct dt_legacy_re
 
 	if (form->property != NULL)
 	{
-		DT_GetEmu68Range(DeviceTreeBase, (CONST_STRPTR)form->property, &base, &size);
+		CDT_GetEmu68Range(DeviceTreeBase, (CONST_STRPTR)form->property, &base, &size);
 	}
 	else
 	{

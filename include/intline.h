@@ -22,7 +22,7 @@
  *     struct int_line line;
  *
  *     if (int_service_open(SysBase, &service) &&
- *         DT_ResolveInterrupt(DeviceTreeBase, node, 0, &interrupt) &&
+ *         CDT_GetInterrupt(DeviceTreeBase, node, 0, &interrupt) &&
  *         int_line_resolve(&service, DeviceTreeBase, &interrupt, &line) == INTERR_OK &&
  *         int_line_add_server(&service, &line, &server) == INTERR_OK)
  *     {
@@ -153,7 +153,7 @@ static inline void int_service_close(struct ExecBase *SysBase, struct int_servic
  * int_line_resolve() - Find the line of an interrupt of the device tree.
  * @service: the service.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @interrupt: the interrupt, from DT_ResolveInterrupt() or DT_ResolvePciInterrupt().
+ * @interrupt: the interrupt, from CDT_GetInterrupt() or CDT_GetPCIInterrupt().
  * @line: receives the line. Its number is INT_LINE_NONE if the call fails.
  *
  * With gic400.library only an interrupt of the GIC has a line.
@@ -183,7 +183,7 @@ static inline LONG int_line_resolve(const struct int_service *service, APTR Devi
 	if (service->gic400Base == NULL)
 		return INTERR_NOT_READY;
 
-	const s32 number = DT_GetGicNumber(DeviceTreeBase, interrupt);
+	const s32 number = CDT_GetGicNumber(DeviceTreeBase, interrupt);
 	if (number < 0)
 		return INTERR_NO_CONTROLLER;
 	line->number = (ULONG)number;

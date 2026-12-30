@@ -19,13 +19,17 @@
  *
  * Steps that ask about it. error is the call's DTERR_ code:
  *
- *     compatible=<name>       DT_IsKeyCompatible()
- *     available               DT_IsKeyAvailable()
+ *     compatible=<name>       DT_IsCompatible()
+ *     available               DT_IsAvailable()
  *     reg=<index>             DT_GetRegAddress()
  *     bus=<high>,<low>,<length>  DT_GetBusAddress()
  *     dma=<index>             DT_GetDMARange(); bus is the DMA address of its start
- *     interrupt=<index>       DT_GetKeyInterrupt()
+ *     interrupt=<index>       DT_GetInterrupt()
  *     pin=<devfn>,<pin>       DT_GetPCIInterrupt()
+ *     find-dma=<address>,<length>,<bits>  DT_FindDMARange()
+ *     gpio=<index>            DT_GetReference() of an entry of "gpios"
+ *     cell=<property>         DT_GetPropULONG(), CELL_MISSING without it
+ *     pin-free=<number>       DT_IsPinFree() of the node, a GPIO controller
  */
 
 #define __NOLIBBASE__
@@ -39,6 +43,7 @@
 #include <emu68test/logic.h>
 
 #define CELL_TEXT sizeof(" 0x01234567") /* room for one cell of a specifier */
+#define CELL_MISSING 0xFFFFFFFFu          /* DT_GetPropULONG()'s default here */
 #define CELLS_SHOWN 4u                    /* no controller in the trees has a longer specifier */
 
 /* What the steps work on. */
@@ -227,7 +232,7 @@ static BOOL step_compatible(void *context, const char *prefix, const char *opera
 
     if (operands == NULL)
         return FALSE;
-    logic_print_flag(prefix, ".compatible", DT_IsKeyCompatible(tree->key, (CONST_STRPTR)operands) == TRUE);
+    logic_print_flag(prefix, ".compatible", DT_IsCompatible(tree->key, (CONST_STRPTR)operands) == TRUE);
     return TRUE;
 }
 
@@ -246,7 +251,7 @@ static BOOL step_available(void *context, const char *prefix, const char *operan
 
     if (operands != NULL)
         return FALSE;
-    logic_print_flag(prefix, ".available", DT_IsKeyAvailable(tree->key) == TRUE);
+    logic_print_flag(prefix, ".available", DT_IsAvailable(tree->key) == TRUE);
     return TRUE;
 }
 
@@ -299,6 +304,24 @@ static BOOL step_bus(void *context, const char *prefix, const char *operands)
 }
 
 /**
+ * print_range() - Print a DMA range; bus is the DMA address of its start.
+ * @prefix: the step's prefix.
+ * @error: what the call returned.
+ * @range: the range.
+ */
+static void print_range(const char *prefix, LONG error, const struct DTDMARange *range)
+{
+    const unsigned long long bus = DTDMA_OFFSET(range) + range->start;
+    char text[LOGIC_VALUE_TEXT];
+
+    print_error(prefix, error);
+    logic_print_number(prefix, ".start", range->start);
+    logic_print_number(prefix, ".end", range->end);
+    snprintf(text, sizeof(text), "0x%lx%08lx", (unsigned long)(bus >> 32), (unsigned long)bus);
+    logic_print_text(prefix, ".bus", text);
+}
+
+/**
  * step_dma() - Get a DMA range.
  * @context: the tree.
  * @prefix: the step's prefix.
@@ -311,18 +334,114 @@ static BOOL step_dma(void *context, const char *prefix, const char *operands)
     const struct Tree *tree = context;
     struct Library *DeviceTreeBase = tree->DeviceTreeBase;
     struct DTDMARange range = {0};
-    char text[LOGIC_VALUE_TEXT];
     ULONG index;
 
     if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    print_error(prefix, DT_GetDMARange(tree->key, index, &range));
-    logic_print_number(prefix, ".start", range.start);
-    logic_print_number(prefix, ".end", range.end);
+    print_range(prefix, DT_GetDMARange(tree->key, index, &range), &range);
+    return TRUE;
+}
 
-    const unsigned long long bus = (((unsigned long long)range.offsetHigh << 32) | range.offsetLow) + range.start;
-    snprintf(text, sizeof(text), "0x%lx%08lx", (unsigned long)(bus >> 32), (unsigned long)bus);
-    logic_print_text(prefix, ".bus", text);
+/**
+ * print_cells() - Print the cells after a phandle.
+ * @prefix: the step's prefix.
+ * @name: the fact's name, from its dot.
+ * @at: the cells.
+ * @count: how many.
+ */
+static void print_cells(const char *prefix, const char *name, const ULONG *at, ULONG count)
+{
+    char text[CELLS_SHOWN * CELL_TEXT] = "";
+
+    for (ULONG cell = 0; cell < count && cell < CELLS_SHOWN; cell++)
+        snprintf(text + strlen(text), sizeof(text) - strlen(text), "%s0x%lx", cell != 0 ? " " : "",
+                 (unsigned long)at[cell]);
+    logic_print_text(prefix, name, text);
+}
+
+/**
+ * step_find_dma() - Find the DMA range with a block of memory.
+ * @context: the tree.
+ * @prefix: the step's prefix.
+ * @operands: the block's address and length, and the bits of the device's DMA addresses.
+ *
+ * Return: FALSE for other operands.
+ */
+static BOOL step_find_dma(void *context, const char *prefix, const char *operands)
+{
+    const struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    struct DTDMARange range = {0};
+    ULONG block[3];
+
+    if (!logic_numbers(operands, block, LOGIC_COUNT_OF(block)))
+        return FALSE;
+    print_range(prefix, DT_FindDMARange(tree->key, (APTR)block[0], block[1], block[2], &range), &range);
+    return TRUE;
+}
+
+/**
+ * step_gpio() - Get an entry of the node's "gpios".
+ * @context: the tree.
+ * @prefix: the step's prefix.
+ * @operands: the index.
+ *
+ * Return: FALSE for no number.
+ */
+static BOOL step_gpio(void *context, const char *prefix, const char *operands)
+{
+    const struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    struct DTReference reference = {0};
+    ULONG index;
+
+    if (!logic_numbers(operands, &index, 1))
+        return FALSE;
+    const LONG error =
+        DT_GetReference(tree->key, (CONST_STRPTR) "gpios", (CONST_STRPTR) "#gpio-cells", index, &reference);
+    print_error(prefix, error);
+    if (error == DTERR_OK)
+        logic_print_text(prefix, ".key", (const char *)DT_GetKeyName(reference.key));
+    print_cells(prefix, ".args", reference.args, reference.cells);
+    return TRUE;
+}
+
+/**
+ * step_cell() - Read a property that is one number.
+ * @context: the tree.
+ * @prefix: the step's prefix.
+ * @operands: the property.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_cell(void *context, const char *prefix, const char *operands)
+{
+    const struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+
+    if (operands == NULL)
+        return FALSE;
+    logic_print_number(prefix, ".cell", DT_GetPropULONG(tree->key, (CONST_STRPTR)operands, CELL_MISSING));
+    return TRUE;
+}
+
+/**
+ * step_pin_free() - Ask whether a driver may take a pin of the node, a GPIO controller.
+ * @context: the tree.
+ * @prefix: the step's prefix.
+ * @operands: the pin.
+ *
+ * Return: FALSE for no number.
+ */
+static BOOL step_pin_free(void *context, const char *prefix, const char *operands)
+{
+    const struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    ULONG pin;
+
+    if (!logic_numbers(operands, &pin, 1))
+        return FALSE;
+    logic_print_flag(prefix, ".free", DT_IsPinFree(tree->key, pin) != FALSE);
     return TRUE;
 }
 
@@ -336,16 +455,11 @@ static BOOL step_dma(void *context, const char *prefix, const char *operands)
 static void print_interrupt(const struct Tree *tree, const char *prefix, LONG error, const struct DTInterrupt *interrupt)
 {
     struct Library *DeviceTreeBase = tree->DeviceTreeBase;
-    char text[CELLS_SHOWN * CELL_TEXT] = "";
-
     print_error(prefix, error);
     if (error != DTERR_OK)
         return;
     logic_print_text(prefix, ".controller", (const char *)DT_GetKeyName(interrupt->controller));
-    for (ULONG cell = 0; cell < interrupt->cells && cell < CELLS_SHOWN; cell++)
-        snprintf(text + strlen(text), sizeof(text) - strlen(text), "%s0x%lx", cell != 0 ? " " : "",
-                 (unsigned long)interrupt->specifier[cell]);
-    logic_print_text(prefix, ".specifier", text);
+    print_cells(prefix, ".specifier", interrupt->specifier, interrupt->cells);
 }
 
 /**
@@ -365,7 +479,7 @@ static BOOL step_interrupt(void *context, const char *prefix, const char *operan
 
     if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    const LONG error = DT_GetKeyInterrupt(tree->key, index, &interrupt);
+    const LONG error = DT_GetInterrupt(tree->key, index, &interrupt);
     print_interrupt(tree, prefix, error, &interrupt);
     return TRUE;
 }
@@ -418,6 +532,10 @@ static const struct LogicStep steps[] = {
     {"dma", step_dma},
     {"interrupt", step_interrupt},
     {"pin", step_pin},
+    {"find-dma", step_find_dma},
+    {"gpio", step_gpio},
+    {"cell", step_cell},
+    {"pin-free", step_pin_free},
 };
 
 static const struct LogicProgram program = {"dtcalls", steps, LOGIC_COUNT_OF(steps), print_state};

@@ -98,6 +98,16 @@
 		};
 	};
 
+	/* Lists of names. */
+	names {
+		cut {
+			compatible = "test,first", "test,second", [74 65 73 74 2c 63 75 74];   /* "test,cut" without its NUL */
+		};
+		none {
+			compatible;
+		};
+	};
+
 	/* Records that cover each other in part: a window is what all levels share. */
 	outer {
 		#address-cells = <2>;

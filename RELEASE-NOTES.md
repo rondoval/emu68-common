@@ -8,9 +8,25 @@ Changes since 2.10.0.
 
 - **The major version is 3.** A component asks for it with
   `find_package(Emu68Common 3.0 ...)`; a request for 2.x is refused.
-- **`DT_GetDmaAddress()` is removed.** `DT_GetDmaWindow()` answers the same
+- **Every device tree helper has a new name with the prefix `CDT_`** (`devtree.h`). A helper is
+  now called like the call of `devicetree.resource` 2.0 that does the same, and `DT_` is left to
+  the resource: `CDT_GetRegAddress()` here, `DT_GetRegAddress()` there. The helpers still work
+  with every version of the resource. A driver has to change its calls:
+
+  | Before | Now |
+  |---|---|
+  | `DT_GetAlias` | `CDT_FindKeyByAlias`, which returns the node instead of its path |
+  | `DT_FindByPHandle` | `CDT_FindKeyByPHandle`, which searches the whole tree: no start node |
+  | `DT_IsCompatible` | `CDT_IsCompatible` |
+  | `DT_GetPropertyValueULONG` | `CDT_GetPropULONG` |
+  | `DT_GetNumber` | `CDT_ReadCells` |
+  | `DT_GetBaseAddressVirtual` | `CDT_GetRegAddress` |
+  | `DT_GetDmaWindow` | `CDT_GetDMARange` |
+  | `DT_GetEmu68Range` | `CDT_GetEmu68Range` |
+
+- **`DT_GetDmaAddress()` is removed.** `CDT_GetDMARange()` answers the same
   question and more. No driver used the old call.
-- **`DT_GetDmaWindow()` takes other arguments and answers differently** (`devtree.h`).
+- **`CDT_GetDMARange()`, before `DT_GetDmaWindow()`, takes other arguments and answers differently** (`devtree.h`).
   It takes an index instead of a buffer: a driver asks for window 0, 1 and so on until
   it gets `FALSE`, and so learns its limits before it allocates memory. The call fills
   a `struct dt_dma_window` with the 68k memory a device reaches by DMA and what to add
@@ -20,7 +36,7 @@ Changes since 2.10.0.
   ends where the RAM does, Emu68's own regions (RTG memory, the camera buffer, the
   zone of `cma.resource`) included; it used to be the bus's record as it stands. A
   driver whose device takes 32-bit addresses tests the sum itself.
-- **`DT_GetBaseAddressVirtual()` answers `NULL` where it used to answer an address
+- **`CDT_GetRegAddress()`, before `DT_GetBaseAddressVirtual()`, answers `NULL` where it used to answer an address
   the 68k cannot use** (`devtree.h`). It now goes through every bus up to the root,
   where it stopped after one. On a Pi 5 it gave a PCI address for a device in the
   RP1; on a Pi 4 and CM4, whose Emu68 rewrites only `/soc` and `/scb`, it gave the
@@ -29,7 +45,7 @@ Changes since 2.10.0.
   as before.
 - **`DT_GetInterrupt()` is gone** (`devtree.h`). It took any interrupt controller for
   a GIC, and gave a wrong number for the devices in the Pi 5's RP1 and for every
-  device of a Pi 3. A driver takes its interrupt with `DT_ResolveInterrupt()` and
+  device of a Pi 3. A driver takes its interrupt with `CDT_GetInterrupt()` and
   `intline.h` instead (below).
 - **`dma_addr_reachable()` says no when `dma_mem_init()` found no RAM**
   (`dma_mem.h`). It used to take any address above 2 MiB for reachable, which was
@@ -39,7 +55,7 @@ Changes since 2.10.0.
   `bcm_gpio.h`): `get_time()`, `delay_us()`, `delay_ms()`, `mmio_poll_timeout()` and
   `gpioSetPullBcm2835()` take a `const struct clock *`. They used to read the Pi's
   system timer at a fixed address, which is right only as long as Emu68 maps it there.
-  A driver looks its clock up once, with the new `DT_GetClock()`, and keeps the
+  A driver looks its clock up once, with the new `CDT_GetClock()`, and keeps the
   structure.
 - **The probes of `perf.h` read the clock from `struct perf`,** whose first member
   points to it. `PERF_T0()` and `PERF_T0_IF()` take the `struct perf` first, and
@@ -49,7 +65,7 @@ Changes since 2.10.0.
   `va_list`, which is what it was used for. `debug.h` no longer includes `format.h`.
 - **`DT_OpenSymbol()` is removed** (`devtree.h`). It found a node by its label in
   `/__symbols__`, which are names for overlays: a tree need not have them, and they do not
-  say whether a driver may take the node. `DT_FindCompatible()` replaces it.
+  say whether a driver may take the node. `CDT_FindKeyByCompatible()` replaces it.
 - **`PIN_RGMII_MDIO` and `PIN_RGMII_MDC` are gone from `bcm_gpio.h`.** They say how the
   Ethernet PHY of a Pi 4 is wired, so they are `genet.device`'s now, their only user.
 
@@ -64,30 +80,32 @@ Changes since 2.10.0.
   `testing/README.md`): the Exec functions under the DMA pools, a `Wait()` in which a model of
   the device works, and a check of every cache operation's address. The fake Exec also has
   semaphores.
-- **`devtree.h`: `DT_GetClock()`** finds the clock of the machine: the 1 MHz system timer
+- **`devtree.h`: `CDT_GetClock()`** finds the clock of the machine: the 1 MHz system timer
   of a Pi, on every Emu68, the Pi 5's beta included, or the HPET of a PC. The HPET has
   been tested on the build host only, and needs an Emu68 that sets `guest-ranges`.
-- **`devtree.h`: `DT_GetDebugPort()`** tells where Emu68 takes the bytes for its log.
+- **`devtree.h`: `CDT_GetDebugPort()`** tells where Emu68 takes the bytes for its log.
   `debug.h` and the test library ask it, so debug output keeps working if Emu68 moves
   the port. Release builds print nothing and do not change.
 - **`scripts/address-literal-check.py`** refuses a peripheral's address in the source of
   a component. The driver stack's build runs it over every component before it compiles
   them. A mask or another number of that size is listed, with the reason, in the
   component's `address-literals.txt`.
-- **`devtree.h`: `DT_FindCompatible()`** finds nodes by what they are compatible
+- **`devtree.h`: `CDT_FindKeyByCompatible()`** finds nodes by what they are compatible
   with, one after another, and passes over those whose `status` says that a driver
   may not take them. An argument turns that test off, for a device that works
   although the Pi's firmware marks it `disabled` because Linux does not use it.
-  **`DT_IsAvailable()`** is the test alone, for a node found by its alias.
-- **`devtree.h`: `DT_GetBusAddressVirtual()`** gives the 68k address of a block on a
+  **`CDT_IsAvailable()`** is the test alone, for a node found by its alias.
+- **`devtree.h`: `CDT_GetCompatible()`** gives the names in a node's `compatible` list one
+  by one, for code that makes the name of a driver module from each.
+- **`devtree.h`: `CDT_GetBusAddress()`** gives the 68k address of a block on a
   bus, for example of the window a PCI host bridge opens.
-- **`devtree.h`: `DT_ResolveInterrupt()`** finds the interrupt controller that a
+- **`devtree.h`: `CDT_GetInterrupt()`** finds the interrupt controller that a
   node's interrupt arrives at, and the cells that name the interrupt there. It reads
   `interrupts` and `interrupts-extended`, goes through the `interrupt-map` of every
   bus on the way, and works with any controller: a GIC, the one of a Pi 3, the Pi 5's
-  RP1. **`DT_ResolvePciInterrupt()`** does the same for INTA to INTD of a PCI host
+  RP1. **`CDT_GetPCIInterrupt()`** does the same for INTA to INTD of a PCI host
   bridge, whose devices have no node.
-- **`devtree.h`: `DT_GetGicNumber()`** converts such an interrupt to the number
+- **`devtree.h`: `CDT_GetGicNumber()`** converts such an interrupt to the number
   `gic400.library` takes, or -1 if the controller is no GIC. `intline.h` uses it
   where `gic400.library` serves; it goes together with that fallback.
 - **`intline.h`** hangs an interrupt server on an interrupt of the device tree, through
@@ -95,18 +113,23 @@ Changes since 2.10.0.
   other: `int_service_open()`, `int_line_resolve()`, `int_line_add_server()`,
   `int_line_rem_server()`, `int_service_close()`. It is a header alone, and a program
   that includes it needs the headers of both libraries.
-- **`devtree.h`: `DT_GetMemoryRegion()`** finds a block of RAM that Emu68 keeps back:
+- **`devtree.h`: `CDT_GetMemoryRegion()`** finds a block of RAM that Emu68 keeps back:
   the zone of `cma.resource`, the RTG card's memory or the camera's buffer. It tells
   where the block is, how large, and whether the 68k sees it uncached or
   write-through. It looks for a node of `/reserved-memory` that is compatible with
   the given name, which a later Emu68 will have, and reads `/emu68` if there is none.
-  `DT_GetEmu68Range()` stays as it was.
-- **`devtree.h`: `DT_IsPinFree()` and `DT_IsDmaChannelFree()`** tell whether a driver
+  `CDT_GetEmu68Range()` stays as it was.
+- **`devtree.h`: `CDT_IsPinFree()` and `CDT_IsDMAChannelFree()`** tell whether a driver
   may take a pin of a GPIO controller or a channel of a DMA controller, or whether
   Emu68 or the Pi's firmware uses it. No released Emu68 marks its pins and channels
   yet, so for those the answer is always yes. The channels that the firmware keeps
   are marked today.
-- **`devtree.h`: `DT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
+- **`devtree.h`: `CDT_GetReference()`** reads a property that refers to other nodes, such as
+  `gpios`, `clocks` or `phy-handle`: it returns the other node and the arguments for it, entry
+  by entry.
+- **`devtree.h`: `CDT_FindDMARange()`** finds the window that contains a buffer and gives DMA
+  addresses of at most the number of bits that the device supports.
+- **`devtree.h`: `CDT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
   whose root addresses are all 68k addresses. No released Emu68 does yet. The other
   calls ask it themselves and work with either kind of tree.
 - **`emu68_features.h`: `emu68_probe_version()`** tells whether this Emu68 is 1.1.0-beta.1

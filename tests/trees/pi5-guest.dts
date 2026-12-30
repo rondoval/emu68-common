@@ -99,6 +99,13 @@
 		status = "okay";                                    /* 68k drivers use it (R8) */
 	};
 
+	/* 1 turns the activity LED on. The firmware's tree has the pin as active-low, to keep the LED on without activity */
+	leds {
+		led-act {
+			gpios = <0x0d 9 0>;
+		};
+	};
+
 	/* The regions of 5.6, where /emu68 has them too: Emu68 writes both forms for a while. */
 	reserved-memory {       /* #address-cells = <2>, #size-cells = <2> */
 		/* The Linux kernel's own pool, and its label below */

@@ -46,7 +46,7 @@ enum DeviceTreeLvo : LONG
     LVO_GET_KEY_NAME = -60,
 };
 
-#define DEVICETREE_SLOTS 21u /* up to DT_GetPCIInterrupt, -126 */
+#define DEVICETREE_SLOTS 25u /* up to DT_IsPinFree, -150 */
 #define DEVICETREE_CALLS_VERSION 2u /* the first version with the calls after DT_FindPropertyRecursive */
 
 /* The blob's format: the Devicetree Specification v0.4, chapter 5. */

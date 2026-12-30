@@ -85,11 +85,11 @@ void dma_mem_init(struct dma_mem_ctx *ctx, struct ExecBase *SysBase)
 	}
 
 	/* DT spec defaults (and the convention used throughout this stack): 2 address
-	 * cells, 1 size cell.  The root /memory layout is read with DT_GetNumber so
+	 * cells, 1 size cell.  The root /memory layout is read with CDT_ReadCells so
 	 * multi-cell values are assembled (not truncated) before the 2GB filter. */
 	APTR root = DT_OpenKey((CONST_STRPTR) "/");
-	ULONG addr_cells = DT_GetPropertyValueULONG(DeviceTreeBase, root, "#address-cells", 2);
-	ULONG size_cells = DT_GetPropertyValueULONG(DeviceTreeBase, root, "#size-cells", 1);
+	ULONG addr_cells = CDT_GetPropULONG(DeviceTreeBase, root, "#address-cells", 2);
+	ULONG size_cells = CDT_GetPropULONG(DeviceTreeBase, root, "#size-cells", 1);
 	DT_CloseKey(root);
 
 	/* Parse the raw /memory window(s): the Pi-DRAM physical extent.  These are used
@@ -102,9 +102,9 @@ void dma_mem_init(struct dma_mem_ctx *ctx, struct ExecBase *SysBase)
 	ULONG pos = 0;
 	while (pos + addr_cells + size_cells <= cells && window_count < DMA_MEM_MAX_REGIONS)
 	{
-		u64 base = DT_GetNumber(&reg[pos], addr_cells);
+		u64 base = CDT_ReadCells(&reg[pos], addr_cells);
 		pos += addr_cells;
-		u64 size = DT_GetNumber(&reg[pos], size_cells);
+		u64 size = CDT_ReadCells(&reg[pos], size_cells);
 		pos += size_cells;
 
 		if (base >= DMA_MEM_2GB || size == 0)
@@ -179,7 +179,7 @@ BOOL dma_mem_find_window(const struct dma_mem_ctx *ctx, APTR DeviceTreeBase, APT
 {
 	for (u32 i = 0; i < ctx->count; i++)
 	{
-		for (u32 index = 0; DT_GetDmaWindow(DeviceTreeBase, key, index, window); index++)
+		for (u32 index = 0; CDT_GetDMARange(DeviceTreeBase, key, index, window); index++)
 		{
 			if (dma_window_covers(window, &ctx->regions[i], highest))
 				return TRUE;

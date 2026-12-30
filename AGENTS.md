@@ -10,7 +10,7 @@
 - `testing/` is the stack's common test harness (`testing/README.md`): the `emu68test` Python package, the `Emu68Common::kv` and `Emu68Common::logic` libraries and `emu68_logic_program()`. The components' suites build on it through the install tree. Its own tests: `tests/run.sh host` (no Amiga; needs the stack built). Run them after any change under `testing/`.
 - Changes here can affect multiple downstream repos, so prefer validating through `emu68-driver-stack` if public headers or shared helper semantics change.
 
-- `src/devtree/` holds the device tree code behind `devtree.h`. `cells.c`, `find.c`, `translate.c` and `interrupt.c` match the files of the same name in `devicetree.resource` 2.0, function by function: fix a fault there in both, and keep names and comments the same. `legacy.c` is the support for an Emu68 without `guest-ranges`, `emu68.c` what only this stack's drivers need.
+- `src/devtree/` holds the device tree code behind `devtree.h`. `cells.c`, `find.c`, `property.c`, `translate.c` and `interrupt.c` match the files of the same name in `devicetree.resource` 2.0, function by function: fix a fault there in both, and keep names and comments the same. The one exception is `CDT_GetCompatible()`, which the resource does not have and on which `CDT_IsCompatible()` is built here. `legacy.c` is the support for an Emu68 without `guest-ranges`, `emu68.c` what only this stack's drivers need.
 - `tests/logic/devtree.c` and `tests/logic/test_devtree.py` test `devtree.h` over the device trees in `tests/trees/`. Run `tests/run.sh host` after any change to it. A test states the device tree contract, never what a helper happens to answer. Never add a dump that has not been through `tests/trees/scrub.py`.
 - `scripts/address-literal-check.py` refuses hexadecimal numbers from `0x80000000` on in the sources of every component; the stack's build runs it first, and `tests/run.sh host` runs it here. An address comes from the device tree (`devtree.h`). A mask or a magic number goes into the component's `address-literals.txt` with its reason; an entry that nothing needs any more has to go.
 
@@ -73,7 +73,7 @@ The headers are in `include/`; each says in its comments what it holds. What the
 - `memcpy` (`memory.h`) is not overlap-safe in either direction.
 - New settings readers use `prefs.h`, not their own loop.
 - `scripts/perf-report.py` parses `perf.h`'s timing lines only and ignores the `hist` lines.
-- `timing.h`: the clock is an argument. Look it up once (`DT_GetClock()`), keep the `struct clock` itself in the base, unit or controller, and refuse to start without one.
+- `timing.h`: the clock is an argument. Look it up once (`CDT_GetClock()`), keep the `struct clock` itself in the base, unit or controller, and refuse to start without one.
   - Of the system timer only the free-running counter is ours: the VideoCore uses its compare channels 0 and 2.
   - A platform with neither clock would get Emu68's own counter (`CNTFRQ`, `CNTVALLO`, `CNTVALHI`) behind the same `get_time()`. It exists on every Emu68, but `MOVEC` is privileged, so a task would pay a `Supervisor()` for each read. `ReadEClock()` is no choice: on a PiStorm it reads the CIA over the Amiga's bus.
 - `perf.h`: call `PERF_T0`/`PERF_ADD` at the measured sites themselves. A component adds no

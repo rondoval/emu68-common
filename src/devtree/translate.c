@@ -38,12 +38,12 @@ struct dt_record
 };
 
 /**
- * DT_HasGuestRanges() - Test whether the addresses at the root of the tree are 68k addresses.
+ * CDT_HasGuestRanges() - Test whether the addresses at the root of the tree are 68k addresses.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  *
  * Return: TRUE if "guest-ranges" in /emu68 is not 0; FALSE if it is 0 or missing, as on an older Emu68.
  */
-BOOL DT_HasGuestRanges(APTR DeviceTreeBase)
+BOOL CDT_HasGuestRanges(APTR DeviceTreeBase)
 {
 	APTR key = DT_OpenKey((CONST_STRPTR) "/emu68");
 	const BOOL guest = dt_property_value(DeviceTreeBase, key, "guest-ranges", 0) != 0;
@@ -239,7 +239,7 @@ static BOOL dt_to_68k(APTR DeviceTreeBase, APTR bus, struct dt_span *span, APTR 
 				(ULONG)span->start.addr);
 		return FALSE;
 	}
-	if (!DT_HasGuestRanges(DeviceTreeBase) && !dt_legacy_is_rewritten(DeviceTreeBase, crossed))
+	if (!CDT_HasGuestRanges(DeviceTreeBase) && !dt_legacy_is_rewritten(DeviceTreeBase, crossed))
 	{
 		Kprintf("[devtree] %s: 0x%08lx is a host address: this Emu68 did not rewrite the bus\n", __func__,
 				(ULONG)span->start.addr);
@@ -250,14 +250,14 @@ static BOOL dt_to_68k(APTR DeviceTreeBase, APTR bus, struct dt_span *span, APTR 
 }
 
 /**
- * DT_GetBaseAddressVirtual() - Get the address of a device's registers.
+ * CDT_GetRegAddress() - Get the address of a device's registers.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @key: the node of the device.
  * @index: the number of the entry in "reg", from 0.
  *
  * Return: the 68k address; NULL if there is no such entry or its first byte is not mapped.
  */
-APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index)
+APTR CDT_GetRegAddress(APTR DeviceTreeBase, APTR key, u32 index)
 {
 	APTR address = NULL;
 	struct dt_reg reg;
@@ -276,7 +276,7 @@ APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index)
 }
 
 /**
- * DT_GetBusAddressVirtual() - Translate a bus address to a 68k address.
+ * CDT_GetBusAddress() - Translate a bus address to a 68k address.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @bus: the node of the bus.
  * @addr: the bus address. For PCI, an address in memory space.
@@ -284,7 +284,7 @@ APTR DT_GetBaseAddressVirtual(APTR DeviceTreeBase, APTR key, u32 index)
  *
  * Return: the 68k address; NULL if @bus is NULL, @len is 0 or not all of the block is mapped.
  */
-APTR DT_GetBusAddressVirtual(APTR DeviceTreeBase, APTR bus, u64 addr, u64 len)
+APTR CDT_GetBusAddress(APTR DeviceTreeBase, APTR bus, u64 addr, u64 len)
 {
 	APTR address = NULL;
 
@@ -381,7 +381,7 @@ static BOOL dt_get_dma(APTR DeviceTreeBase, APTR bus, const struct dt_dma *memor
 }
 
 /**
- * DT_GetDmaWindow() - Get a window of 68k memory that a device can access by DMA.
+ * CDT_GetDMARange() - Get a window of 68k memory that a device can access by DMA.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @key: the node of the device.
  * @index: the number of the window, from 0.
@@ -389,7 +389,7 @@ static BOOL dt_get_dma(APTR DeviceTreeBase, APTR bus, const struct dt_dma *memor
  *
  * Return: TRUE; FALSE if there is no such window. Then @window is not changed.
  */
-BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 index, struct dt_dma_window *window)
+BOOL CDT_GetDMARange(APTR DeviceTreeBase, APTR key, u32 index, struct dt_dma_window *window)
 {
 	/* Find the first bus above the device that has "dma-ranges". The ones below it are skipped,
 	 * for example a PCI bridge behind the host bridge. All buses above it need the property. */
@@ -398,7 +398,7 @@ BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 index, struct dt_dma_win
 		bus = DT_GetParent(bus);
 
 	const struct dt_dma memory =
-		DT_HasGuestRanges(DeviceTreeBase) ? (struct dt_dma){.size = DT_ADDRESS_MAX} : dt_legacy_ram(DeviceTreeBase);
+		CDT_HasGuestRanges(DeviceTreeBase) ? (struct dt_dma){.size = DT_ADDRESS_MAX} : dt_legacy_ram(DeviceTreeBase);
 	struct dt_dma block;
 	if (bus == NULL || !dt_get_dma(DeviceTreeBase, bus, &memory, index, &block))
 	{
@@ -411,4 +411,72 @@ BOOL DT_GetDmaWindow(APTR DeviceTreeBase, APTR key, u32 index, struct dt_dma_win
 	window->end = (u32)(block.cpu + block.size);
 	window->offset = block.bus.addr - block.cpu;
 	return TRUE;
+}
+
+/**
+ * dt_has_bits() - Test whether a DMA address has at most a number of bits.
+ * @address: the address.
+ * @bits: the number of bits.
+ *
+ * The two halves are compared, as a 64-bit shift by a variable needs a function of libgcc, which is not
+ * linked.
+ *
+ * Return: TRUE if all higher bits are 0.
+ */
+static BOOL dt_has_bits(u64 address, u32 bits)
+{
+	const u32 high = (u32)(address >> 32);
+	const u32 low = (u32)address;
+
+	if (bits >= 64)
+		return TRUE;
+	if (bits >= 32)
+		return high >> (bits - 32) == 0;
+	return high == 0 && low >> bits == 0;
+}
+
+/**
+ * dt_dma_range_fits() - Test whether a window contains a memory block and the device can use its addresses.
+ * @range: the window.
+ * @address: the 68k address of the block.
+ * @length: the size of the block in bytes.
+ * @address_bits: the width of the DMA addresses that the device supports.
+ *
+ * Return: TRUE if the whole block is in the window and all DMA addresses of the window have at most
+ * @address_bits bits.
+ */
+static BOOL dt_dma_range_fits(const struct dt_dma_window *range, u32 address, u32 length, u32 address_bits)
+{
+	if (address < range->start || address >= range->end || length > range->end - address)
+		return FALSE;
+
+	return dt_has_bits(range->start + range->offset, address_bits) &&
+		   dt_has_bits(range->end - 1 + range->offset, address_bits);
+}
+
+/**
+ * CDT_FindDMARange() - Find the DMA window that contains a memory block.
+ * @DeviceTreeBase: devicetree.resource, opened by the caller.
+ * @key: the node of the device.
+ * @address: the 68k address of the block.
+ * @length: the size of the block in bytes.
+ * @address_bits: the width of the DMA addresses that the device supports, for example 32.
+ * @window: receives the window, as CDT_GetDMARange() returns it.
+ *
+ * Return: TRUE; FALSE if there is no such window. Then @window is not changed.
+ */
+BOOL CDT_FindDMARange(APTR DeviceTreeBase, APTR key, const void *address, u32 length, u32 address_bits,
+					  struct dt_dma_window *window)
+{
+	struct dt_dma_window candidate;
+
+	for (u32 index = 0; CDT_GetDMARange(DeviceTreeBase, key, index, &candidate); index++)
+	{
+		if (dt_dma_range_fits(&candidate, (u32)address, length, address_bits))
+		{
+			*window = candidate;
+			return TRUE;
+		}
+	}
+	return FALSE;
 }

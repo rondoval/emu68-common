@@ -25,13 +25,17 @@ enum DeviceTreeCallLvo : LONG
     LVO_FIND_KEY_BY_COMPATIBLE = -72,
     LVO_FIND_KEY_BY_PHANDLE = -78,
     LVO_FIND_KEY_BY_ALIAS = -84,
-    LVO_IS_KEY_COMPATIBLE = -90,
-    LVO_IS_KEY_AVAILABLE = -96,
+    LVO_IS_COMPATIBLE = -90,
+    LVO_IS_AVAILABLE = -96,
     LVO_GET_REG_ADDRESS = -102,
     LVO_GET_BUS_ADDRESS = -108,
     LVO_GET_DMA_RANGE = -114,
-    LVO_GET_KEY_INTERRUPT = -120,
+    LVO_GET_INTERRUPT = -120,
     LVO_GET_PCI_INTERRUPT = -126,
+    LVO_GET_REFERENCE = -132,
+    LVO_GET_PROP_ULONG = -138,
+    LVO_FIND_DMA_RANGE = -144,
+    LVO_IS_PIN_FREE = -150,
 };
 
 #define SIZE_CELLS_DEFAULT 1u /* the Devicetree Specification's, for a bus without #size-cells */
@@ -49,7 +53,7 @@ enum DeviceTreeCallLvo : LONG
 static APTR stub_find_by_compatible(APTR previous asm("a0"), CONST_STRPTR name asm("a1"),
                                     struct Library *DeviceTreeBase asm("a6"))
 {
-    return DT_FindCompatible(DeviceTreeBase, previous, name, DT_STATUS_OKAY);
+    return CDT_FindKeyByCompatible(DeviceTreeBase, previous, name, DT_STATUS_OKAY);
 }
 
 /**
@@ -61,7 +65,7 @@ static APTR stub_find_by_compatible(APTR previous asm("a0"), CONST_STRPTR name a
  */
 static APTR stub_find_by_phandle(ULONG phandle asm("d0"), struct Library *DeviceTreeBase asm("a6"))
 {
-    return DT_FindByPHandle(DeviceTreeBase, DT_OpenKey((CONST_STRPTR) "/"), phandle);
+    return CDT_FindKeyByPHandle(DeviceTreeBase, phandle);
 }
 
 /**
@@ -73,13 +77,11 @@ static APTR stub_find_by_phandle(ULONG phandle asm("d0"), struct Library *Device
  */
 static APTR stub_find_by_alias(CONST_STRPTR alias asm("a0"), struct Library *DeviceTreeBase asm("a6"))
 {
-    CONST_STRPTR path = DT_GetAlias(DeviceTreeBase, alias);
-
-    return path != NULL ? DT_OpenKey(path) : NULL;
+    return CDT_FindKeyByAlias(DeviceTreeBase, alias);
 }
 
 /**
- * stub_is_compatible() - DT_IsKeyCompatible(): whether a node is compatible with a name.
+ * stub_is_compatible() - DT_IsCompatible(): whether a node is compatible with a name.
  * @key: the node.
  * @name: the "compatible" string.
  * @DeviceTreeBase: the fake resource.
@@ -88,11 +90,11 @@ static APTR stub_find_by_alias(CONST_STRPTR alias asm("a0"), struct Library *Dev
  */
 static LONG stub_is_compatible(APTR key asm("a0"), CONST_STRPTR name asm("a1"), struct Library *DeviceTreeBase asm("a6"))
 {
-    return DT_IsCompatible(DeviceTreeBase, key, name);
+    return CDT_IsCompatible(DeviceTreeBase, key, name);
 }
 
 /**
- * stub_is_available() - DT_IsKeyAvailable(): whether a driver may use a node.
+ * stub_is_available() - DT_IsAvailable(): whether a driver may use a node.
  * @key: the node.
  * @DeviceTreeBase: the fake resource.
  *
@@ -100,7 +102,7 @@ static LONG stub_is_compatible(APTR key asm("a0"), CONST_STRPTR name asm("a1"), 
  */
 static LONG stub_is_available(APTR key asm("a0"), struct Library *DeviceTreeBase asm("a6"))
 {
-    return DT_IsAvailable(DeviceTreeBase, key);
+    return CDT_IsAvailable(DeviceTreeBase, key);
 }
 
 /**
@@ -114,18 +116,18 @@ static LONG stub_is_available(APTR key asm("a0"), struct Library *DeviceTreeBase
 static ULONG mapped_size(struct Library *DeviceTreeBase, APTR key, ULONG index)
 {
     APTR bus = DT_GetParent(key);
-    const u32 addressCells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#address-cells", ADDRESS_CELLS_DEFAULT);
-    const u32 sizeCells = DT_GetPropertyValueULONG(DeviceTreeBase, bus, "#size-cells", SIZE_CELLS_DEFAULT);
+    const u32 addressCells = CDT_GetPropULONG(DeviceTreeBase, bus, "#address-cells", ADDRESS_CELLS_DEFAULT);
+    const u32 sizeCells = CDT_GetPropULONG(DeviceTreeBase, bus, "#size-cells", SIZE_CELLS_DEFAULT);
     const __be32 *entry = (const __be32 *)DT_GetPropValue(DT_FindProperty(key, (CONST_STRPTR) "reg")) +
                           index * (addressCells + sizeCells);
-    const u64 start = DT_GetNumber(entry, addressCells);
-    const u64 size = DT_GetNumber(entry + addressCells, sizeCells);
+    const u64 start = CDT_ReadCells(entry, addressCells);
+    const u64 size = CDT_ReadCells(entry + addressCells, sizeCells);
     ULONG mapped = 0;
 
     /* The most that is mapped, a bit at a time from the highest */
     for (ULONG bit = HIGHEST_BIT; bit != 0; bit >>= 1)
     {
-        if ((mapped | bit) <= size && DT_GetBusAddressVirtual(DeviceTreeBase, bus, start, mapped | bit) != NULL)
+        if ((mapped | bit) <= size && CDT_GetBusAddress(DeviceTreeBase, bus, start, mapped | bit) != NULL)
             mapped |= bit;
     }
     return mapped;
@@ -145,10 +147,10 @@ static ULONG mapped_size(struct Library *DeviceTreeBase, APTR key, ULONG index)
 static LONG stub_get_reg_address(APTR key asm("a0"), ULONG index asm("d0"), APTR *address asm("a1"),
                                  ULONG *size asm("a2"), struct Library *DeviceTreeBase asm("a6"))
 {
-    if (!DT_HasGuestRanges(DeviceTreeBase))
+    if (!CDT_HasGuestRanges(DeviceTreeBase))
         return DTERR_NO_GUEST_RANGES;
 
-    APTR found = DT_GetBaseAddressVirtual(DeviceTreeBase, key, index);
+    APTR found = CDT_GetRegAddress(DeviceTreeBase, key, index);
     if (found == NULL)
         return DTERR_NOT_MAPPED;
     *address = found;
@@ -171,13 +173,32 @@ static LONG stub_get_reg_address(APTR key asm("a0"), ULONG index asm("d0"), APTR
 static LONG stub_get_bus_address(APTR bus asm("a0"), ULONG high asm("d0"), ULONG low asm("d1"), ULONG length asm("d2"),
                                  APTR *address asm("a1"), struct Library *DeviceTreeBase asm("a6"))
 {
-    if (!DT_HasGuestRanges(DeviceTreeBase))
+    if (!CDT_HasGuestRanges(DeviceTreeBase))
         return DTERR_NO_GUEST_RANGES;
 
-    APTR found = DT_GetBusAddressVirtual(DeviceTreeBase, bus, ((u64)high << 32) | low, length);
+    APTR found = CDT_GetBusAddress(DeviceTreeBase, bus, ((u64)high << 32) | low, length);
     if (found == NULL)
         return DTERR_NOT_MAPPED;
     *address = found;
+    return DTERR_OK;
+}
+
+/**
+ * answer_range() - Give a DMA window in the resource's form.
+ * @found: whether there is one.
+ * @from: the window.
+ * @range: receives it.
+ *
+ * Return: DTERR_OK, or DTERR_NOT_FOUND.
+ */
+static LONG answer_range(BOOL found, const struct dt_dma_window *from, struct DTDMARange *range)
+{
+    if (!found)
+        return DTERR_NOT_FOUND;
+    range->start = from->start;
+    range->end = from->end;
+    range->offsetHigh = (ULONG)(from->offset >> 32);
+    range->offsetLow = (ULONG)from->offset;
     return DTERR_OK;
 }
 
@@ -195,15 +216,84 @@ static LONG stub_get_dma_range(APTR key asm("a0"), ULONG index asm("d0"), struct
 {
     struct dt_dma_window window;
 
-    if (!DT_HasGuestRanges(DeviceTreeBase))
+    if (!CDT_HasGuestRanges(DeviceTreeBase))
         return DTERR_NO_GUEST_RANGES;
-    if (!DT_GetDmaWindow(DeviceTreeBase, key, index, &window))
+    return answer_range(CDT_GetDMARange(DeviceTreeBase, key, index, &window), &window, range);
+}
+
+/**
+ * stub_find_dma_range() - DT_FindDMARange(): the range of memory with a block.
+ * @key: the node of the device.
+ * @address: the 68k address of the block.
+ * @length: its size in bytes.
+ * @address_bits: the width of the device's DMA addresses.
+ * @range: receives the range.
+ * @DeviceTreeBase: the fake resource.
+ *
+ * Return: a DTERR_ code.
+ */
+static LONG stub_find_dma_range(APTR key asm("a0"), APTR address asm("a1"), ULONG length asm("d0"),
+                                ULONG address_bits asm("d1"), struct DTDMARange *range asm("a2"),
+                                struct Library *DeviceTreeBase asm("a6"))
+{
+    struct dt_dma_window window;
+
+    if (!CDT_HasGuestRanges(DeviceTreeBase))
+        return DTERR_NO_GUEST_RANGES;
+    return answer_range(CDT_FindDMARange(DeviceTreeBase, key, address, length, address_bits, &window), &window, range);
+}
+
+/**
+ * stub_get_reference() - DT_GetReference(): an entry of a property that refers to other nodes.
+ * @key: the node that has the property.
+ * @property: its name.
+ * @cells_name: the property of the other node with the number of arguments, or NULL.
+ * @index: the number of the entry, from 0.
+ * @reference: receives the entry.
+ * @DeviceTreeBase: the fake resource.
+ *
+ * Return: DTERR_OK, or DTERR_NOT_FOUND.
+ */
+static LONG stub_get_reference(APTR key asm("a0"), CONST_STRPTR property asm("a1"), CONST_STRPTR cells_name asm("a2"),
+                               ULONG index asm("d0"), struct DTReference *reference asm("a3"),
+                               struct Library *DeviceTreeBase asm("a6"))
+{
+    struct dt_reference found;
+
+    if (!CDT_GetReference(DeviceTreeBase, key, (const char *)property, (const char *)cells_name, index, &found))
         return DTERR_NOT_FOUND;
-    range->start = window.start;
-    range->end = window.end;
-    range->offsetHigh = (ULONG)(window.offset >> 32);
-    range->offsetLow = (ULONG)window.offset;
+    reference->key = found.key;
+    reference->args = (const ULONG *)found.args;
+    reference->cells = found.cells;
     return DTERR_OK;
+}
+
+/**
+ * stub_get_prop_ulong() - DT_GetPropULONG(): a property that is one number.
+ * @key: the node.
+ * @property: the property's name.
+ * @missing: the value without a number.
+ * @DeviceTreeBase: the fake resource.
+ *
+ * Return: the number, or @missing.
+ */
+static ULONG stub_get_prop_ulong(APTR key asm("a0"), CONST_STRPTR property asm("a1"), ULONG missing asm("d0"),
+                                 struct Library *DeviceTreeBase asm("a6"))
+{
+    return CDT_GetPropULONG(DeviceTreeBase, key, (const char *)property, missing);
+}
+
+/**
+ * stub_is_pin_free() - DT_IsPinFree(): whether a driver may take a pin.
+ * @controller: the node of the GPIO controller.
+ * @pin: the pin.
+ * @DeviceTreeBase: the fake resource.
+ *
+ * Return: TRUE or FALSE, in all of D0.
+ */
+static LONG stub_is_pin_free(APTR controller asm("a0"), ULONG pin asm("d0"), struct Library *DeviceTreeBase asm("a6"))
+{
+    return CDT_IsPinFree(DeviceTreeBase, controller, pin);
 }
 
 /**
@@ -225,7 +315,7 @@ static LONG answer_interrupt(BOOL found, const struct dt_interrupt *from, struct
 }
 
 /**
- * stub_get_key_interrupt() - DT_GetKeyInterrupt(): an interrupt of a device.
+ * stub_get_interrupt() - DT_GetInterrupt(): an interrupt of a device.
  * @key: the node of the device.
  * @index: the number of the interrupt, from 0.
  * @interrupt: receives the interrupt.
@@ -233,12 +323,12 @@ static LONG answer_interrupt(BOOL found, const struct dt_interrupt *from, struct
  *
  * Return: DTERR_OK, or DTERR_NOT_FOUND.
  */
-static LONG stub_get_key_interrupt(APTR key asm("a0"), ULONG index asm("d0"), struct DTInterrupt *interrupt asm("a1"),
-                                   struct Library *DeviceTreeBase asm("a6"))
+static LONG stub_get_interrupt(APTR key asm("a0"), ULONG index asm("d0"), struct DTInterrupt *interrupt asm("a1"),
+                               struct Library *DeviceTreeBase asm("a6"))
 {
     struct dt_interrupt found = {0};
 
-    return answer_interrupt(DT_ResolveInterrupt(DeviceTreeBase, key, index, &found), &found, interrupt);
+    return answer_interrupt(CDT_GetInterrupt(DeviceTreeBase, key, index, &found), &found, interrupt);
 }
 
 /**
@@ -256,20 +346,24 @@ static LONG stub_get_pci_interrupt(APTR bridge asm("a0"), ULONG devfn asm("d0"),
 {
     struct dt_interrupt found = {0};
 
-    return answer_interrupt(DT_ResolvePciInterrupt(DeviceTreeBase, bridge, devfn, pin, &found), &found, interrupt);
+    return answer_interrupt(CDT_GetPCIInterrupt(DeviceTreeBase, bridge, devfn, pin, &found), &found, interrupt);
 }
 
 static const struct FakeFunction callFunctions[] = {
     {LVO_FIND_KEY_BY_COMPATIBLE, (APTR)stub_find_by_compatible},
     {LVO_FIND_KEY_BY_PHANDLE, (APTR)stub_find_by_phandle},
     {LVO_FIND_KEY_BY_ALIAS, (APTR)stub_find_by_alias},
-    {LVO_IS_KEY_COMPATIBLE, (APTR)stub_is_compatible},
-    {LVO_IS_KEY_AVAILABLE, (APTR)stub_is_available},
+    {LVO_IS_COMPATIBLE, (APTR)stub_is_compatible},
+    {LVO_IS_AVAILABLE, (APTR)stub_is_available},
     {LVO_GET_REG_ADDRESS, (APTR)stub_get_reg_address},
     {LVO_GET_BUS_ADDRESS, (APTR)stub_get_bus_address},
     {LVO_GET_DMA_RANGE, (APTR)stub_get_dma_range},
-    {LVO_GET_KEY_INTERRUPT, (APTR)stub_get_key_interrupt},
+    {LVO_GET_INTERRUPT, (APTR)stub_get_interrupt},
     {LVO_GET_PCI_INTERRUPT, (APTR)stub_get_pci_interrupt},
+    {LVO_GET_REFERENCE, (APTR)stub_get_reference},
+    {LVO_GET_PROP_ULONG, (APTR)stub_get_prop_ulong},
+    {LVO_FIND_DMA_RANGE, (APTR)stub_find_dma_range},
+    {LVO_IS_PIN_FREE, (APTR)stub_is_pin_free},
 };
 
 /**

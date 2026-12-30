@@ -10,9 +10,9 @@
  *
  *     tree=<file>             the blob to serve; the root is chosen. Always the first step.
  *     open=<path>             DT_OpenKey()
- *     alias=<name>            DT_GetAlias(), then DT_OpenKey()
- *     phandle=<number>        DT_FindByPHandle() from the root
- *     find=<name>             the first DT_FindCompatible() a driver may take
+ *     alias=<name>            CDT_FindKeyByAlias()
+ *     phandle=<number>        CDT_FindKeyByPHandle()
+ *     find=<name>             the first CDT_FindKeyByCompatible() a driver may take
  *     next=<name>             the one after the chosen node
  *     find-any=<name>         the same two whatever the node's status
  *     next-any=<name>
@@ -21,25 +21,29 @@
  *
  * Steps that ask about it:
  *
- *     compatible=<name>       DT_IsCompatible()
- *     available               DT_IsAvailable()
- *     cell=<property>         DT_GetPropertyValueULONG(), CELL_MISSING without it
+ *     compatible=<name>       CDT_IsCompatible()
+ *     entry=<index>           CDT_GetCompatible()
+ *     available               CDT_IsAvailable()
+ *     cell=<property>         CDT_GetPropULONG(), CELL_MISSING without it
+ *     reference=<index>/<property>[/<cells>]
+ *                             CDT_GetReference(); <cells> is the property with the number of arguments
  *     value=<property>        whether the property is there, its length and whether it has a value
  *     first                   the name of the first DT_GetProperty()
- *     reg=<index>             DT_GetBaseAddressVirtual()
- *     irq=<index>             DT_ResolveInterrupt(), then DT_GetGicNumber(): the GIC's number alone
- *     interrupt=<index>       DT_ResolveInterrupt(), and DT_GetGicNumber() of its answer
- *     pin=<devfn>,<pin>       DT_ResolvePciInterrupt() of the node, a host bridge, and the same
- *     bus=<high>,<low>,<length>  DT_GetBusAddressVirtual() of an address on the node, a bus
- *     dma=<index>             DT_GetDmaWindow(); bus is the DMA address of its start
- *     pin-free=<number>       DT_IsPinFree() of the node, a GPIO controller
- *     channel-free=<number>   DT_IsDmaChannelFree() of the node, a DMA controller
- *     memory-region=<name>    DT_GetMemoryRegion(), whatever the node
- *     region=<name>           DT_GetEmu68Range(), whatever the node
- *     guest                   DT_HasGuestRanges(), whatever the node
+ *     reg=<index>             CDT_GetRegAddress()
+ *     irq=<index>             CDT_GetInterrupt(), then CDT_GetGicNumber(): the GIC's number alone
+ *     interrupt=<index>       CDT_GetInterrupt(), and CDT_GetGicNumber() of its answer
+ *     pin=<devfn>,<pin>       CDT_GetPCIInterrupt() of the node, a host bridge, and the same
+ *     bus=<high>,<low>,<length>  CDT_GetBusAddress() of an address on the node, a bus
+ *     dma=<index>             CDT_GetDMARange(); bus is the DMA address of its start
+ *     find-dma=<address>,<length>,<bits>  CDT_FindDMARange(), printed as for dma=
+ *     pin-free=<number>       CDT_IsPinFree() of the node, a GPIO controller
+ *     channel-free=<number>   CDT_IsDMAChannelFree() of the node, a DMA controller
+ *     memory-region=<name>    CDT_GetMemoryRegion(), whatever the node
+ *     region=<name>           CDT_GetEmu68Range(), whatever the node
+ *     guest                   CDT_HasGuestRanges(), whatever the node
  *     resource                whether the fake exec's OpenResource() finds the served tree, and nothing else
- *     clock                   DT_GetClock(), whatever the node
- *     debug-port              DT_GetDebugPort() and DT_GetDebugStringPort(), whatever the node
+ *     clock                   CDT_GetClock(), whatever the node
+ *     debug-port              CDT_GetDebugPort() and CDT_GetDebugStringPort(), whatever the node
  *
  * Steps for a clock whose registers are a block of memory:
  *
@@ -75,9 +79,11 @@
 #include "counter.h"
 
 #define FIRST_STEP "tree=" /* no other step can run without a tree */
-#define CELL_MISSING 0xFFFFFFFFu /* DT_GetPropertyValueULONG()'s default here */
+#define CELL_MISSING 0xFFFFFFFFu /* CDT_GetPropULONG()'s default here */
 #define CELL_TEXT sizeof(" 0x01234567") /* room for one cell of a specifier */
 #define CELLS_SHOWN 4u /* no controller in the trees has a longer specifier */
+
+#define PROPERTY_TEXT 64u /* room for the names in reference= */
 
 #define HPET_WORDS 0x40u    /* the registers up to and with the counter, in words */
 #define HPET_CAPABILITIES 0u /* the places of the registers, in words */
@@ -159,6 +165,35 @@ static void print_wide(const char *prefix, const char *name, BOOL found, u64 val
 }
 
 /**
+ * print_specifier() - Print the cells after a phandle, or that there are none.
+ * @prefix: the step's prefix.
+ * @name: the fact's name, from its dot.
+ * @at: the cells.
+ * @count: how many.
+ */
+static void print_specifier(const char *prefix, const char *name, const __be32 *at, ULONG count)
+{
+    char text[CELLS_SHOWN * CELL_TEXT] = "none";
+
+    for (ULONG i = 0; i < count && i < CELLS_SHOWN; i++)
+        snprintf(text + i * (CELL_TEXT - 1), CELL_TEXT, " 0x%08lx", (ULONG)be32(at[i]));
+    logic_print_text(prefix, name, text);
+}
+
+/**
+ * print_window() - Print a DMA window, or that there is none.
+ * @prefix: the step's prefix.
+ * @found: whether there is one.
+ * @window: the window.
+ */
+static void print_window(const char *prefix, BOOL found, const struct dt_dma_window *window)
+{
+    print_wide(prefix, ".bus", found, window->start + window->offset);
+    print_answer(prefix, ".start", found, window->start);
+    print_answer(prefix, ".end", found, window->end);
+}
+
+/**
  * print_interrupt() - Print a resolved interrupt, or that there is none.
  * @tree: the program's state.
  * @prefix: the step's prefix.
@@ -168,14 +203,11 @@ static void print_wide(const char *prefix, const char *name, BOOL found, u64 val
 static void print_interrupt(struct Tree *tree, const char *prefix, BOOL found, const struct dt_interrupt *interrupt)
 {
     struct Library *DeviceTreeBase = tree->DeviceTreeBase;
-    char text[CELLS_SHOWN * CELL_TEXT] = "none";
 
-    for (ULONG i = 0; found && i < interrupt->cells && i < CELLS_SHOWN; i++)
-        snprintf(text + i * (CELL_TEXT - 1), CELL_TEXT, " 0x%08lx", (ULONG)be32(interrupt->specifier[i]));
     logic_print_text(prefix, ".controller", found ? (const char *)DT_GetKeyName(interrupt->controller) : "none");
-    logic_print_text(prefix, ".specifier", text);
+    print_specifier(prefix, ".specifier", interrupt->specifier, found ? interrupt->cells : 0);
 
-    s32 number = found ? DT_GetGicNumber(DeviceTreeBase, interrupt) : -1;
+    s32 number = found ? CDT_GetGicNumber(DeviceTreeBase, interrupt) : -1;
     print_answer(prefix, ".gic", number >= 0, (ULONG)number);
 }
 
@@ -231,13 +263,11 @@ static BOOL step_open(void *context, const char *prefix, const char *operands)
 static BOOL step_alias(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
-    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
 
     (void)prefix;
     if (operands == NULL)
         return FALSE;
-    CONST_STRPTR path = DT_GetAlias(DeviceTreeBase, (CONST_STRPTR)operands);
-    tree->key = path != NULL ? DT_OpenKey(path) : NULL;
+    tree->key = CDT_FindKeyByAlias(tree->DeviceTreeBase, (CONST_STRPTR)operands);
     return TRUE;
 }
 
@@ -252,13 +282,12 @@ static BOOL step_alias(void *context, const char *prefix, const char *operands)
 static BOOL step_phandle(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
-    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
     ULONG phandle;
 
     (void)prefix;
     if (!logic_numbers(operands, &phandle, 1))
         return FALSE;
-    tree->key = DT_FindByPHandle(DeviceTreeBase, DT_OpenKey((CONST_STRPTR) "/"), phandle);
+    tree->key = CDT_FindKeyByPHandle(tree->DeviceTreeBase, phandle);
     return TRUE;
 }
 
@@ -275,7 +304,7 @@ static BOOL choose_compatible(struct Tree *tree, const char *name, BOOL onward, 
 {
     if (name == NULL)
         return FALSE;
-    tree->key = DT_FindCompatible(tree->DeviceTreeBase, onward ? tree->key : NULL, (CONST_STRPTR)name, status);
+    tree->key = CDT_FindKeyByCompatible(tree->DeviceTreeBase, onward ? tree->key : NULL, (CONST_STRPTR)name, status);
     return TRUE;
 }
 
@@ -385,7 +414,29 @@ static BOOL step_compatible(void *context, const char *prefix, const char *opera
 
     if (operands == NULL)
         return FALSE;
-    logic_print_flag(prefix, ".compatible", DT_IsCompatible(tree->DeviceTreeBase, tree->key, (CONST_STRPTR)operands));
+    logic_print_flag(prefix, ".compatible", CDT_IsCompatible(tree->DeviceTreeBase, tree->key, (CONST_STRPTR)operands));
+    return TRUE;
+}
+
+/**
+ * step_entry() - Print one of the names in the node's "compatible" list.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the index.
+ *
+ * Return: FALSE without one.
+ */
+static BOOL step_entry(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG index;
+
+    if (!logic_numbers(operands, &index, 1))
+        return FALSE;
+
+    const char *name = (const char *)CDT_GetCompatible(tree->DeviceTreeBase, tree->key, index);
+
+    printf("%s.entry=%s\n", prefix, name != NULL ? name : "(null)");
     return TRUE;
 }
 
@@ -401,7 +452,7 @@ static BOOL step_available(void *context, const char *prefix, const char *operan
 {
     struct Tree *tree = context;
 
-    logic_print_flag(prefix, ".available", DT_IsAvailable(tree->DeviceTreeBase, tree->key));
+    logic_print_flag(prefix, ".available", CDT_IsAvailable(tree->DeviceTreeBase, tree->key));
     return operands == NULL;
 }
 
@@ -417,7 +468,7 @@ static BOOL step_guest(void *context, const char *prefix, const char *operands)
 {
     struct Tree *tree = context;
 
-    logic_print_flag(prefix, ".guest", DT_HasGuestRanges(tree->DeviceTreeBase));
+    logic_print_flag(prefix, ".guest", CDT_HasGuestRanges(tree->DeviceTreeBase));
     return operands == NULL;
 }
 
@@ -452,7 +503,7 @@ static BOOL step_clock(void *context, const char *prefix, const char *operands)
     struct Tree *tree = context;
 
     tree->clock = (struct clock){0};
-    BOOL found = DT_GetClock(tree->DeviceTreeBase, &tree->clock);
+    BOOL found = CDT_GetClock(tree->DeviceTreeBase, &tree->clock);
     logic_print_flag(prefix, ".untouched", tree->clock.count == NULL && tree->clock.scale == 0);
     print_answer(prefix, ".count", found, (ULONG)tree->clock.count);
     print_answer(prefix, ".scale", found, tree->clock.scale);
@@ -544,9 +595,9 @@ static BOOL step_debug_port(void *context, const char *prefix, const char *opera
 {
     struct Tree *tree = context;
 
-    APTR strings = DT_GetDebugStringPort(tree->DeviceTreeBase);
+    APTR strings = CDT_GetDebugStringPort(tree->DeviceTreeBase);
 
-    print_answer(prefix, ".port", TRUE, (ULONG)DT_GetDebugPort(tree->DeviceTreeBase));
+    print_answer(prefix, ".port", TRUE, (ULONG)CDT_GetDebugPort(tree->DeviceTreeBase));
     print_answer(prefix, ".strings", strings != NULL, (ULONG)strings);
     return operands == NULL;
 }
@@ -565,7 +616,7 @@ static BOOL step_cell(void *context, const char *prefix, const char *operands)
 
     if (operands == NULL)
         return FALSE;
-    ULONG cell = DT_GetPropertyValueULONG(tree->DeviceTreeBase, tree->key, operands, CELL_MISSING);
+    ULONG cell = CDT_GetPropULONG(tree->DeviceTreeBase, tree->key, operands, CELL_MISSING);
     print_answer(prefix, ".cell", TRUE, cell);
     return TRUE;
 }
@@ -624,7 +675,7 @@ static BOOL step_reg(void *context, const char *prefix, const char *operands)
 
     if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    APTR address = DT_GetBaseAddressVirtual(tree->DeviceTreeBase, tree->key, index);
+    APTR address = CDT_GetRegAddress(tree->DeviceTreeBase, tree->key, index);
     print_answer(prefix, ".reg", address != NULL, (ULONG)address);
     return TRUE;
 }
@@ -646,8 +697,8 @@ static BOOL step_irq(void *context, const char *prefix, const char *operands)
         return FALSE;
     struct dt_interrupt interrupt;
     s32 number = -1;
-    if (DT_ResolveInterrupt(tree->DeviceTreeBase, tree->key, index, &interrupt))
-        number = DT_GetGicNumber(tree->DeviceTreeBase, &interrupt);
+    if (CDT_GetInterrupt(tree->DeviceTreeBase, tree->key, index, &interrupt))
+        number = CDT_GetGicNumber(tree->DeviceTreeBase, &interrupt);
     print_answer(prefix, ".irq", number >= 0, (ULONG)number);
     return TRUE;
 }
@@ -668,7 +719,7 @@ static BOOL step_interrupt(void *context, const char *prefix, const char *operan
 
     if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    BOOL found = DT_ResolveInterrupt(tree->DeviceTreeBase, tree->key, index, &interrupt);
+    BOOL found = CDT_GetInterrupt(tree->DeviceTreeBase, tree->key, index, &interrupt);
     print_interrupt(tree, prefix, found, &interrupt);
     return TRUE;
 }
@@ -689,7 +740,7 @@ static BOOL step_pin(void *context, const char *prefix, const char *operands)
 
     if (!logic_numbers(operands, wire, LOGIC_COUNT_OF(wire)))
         return FALSE;
-    BOOL found = DT_ResolvePciInterrupt(tree->DeviceTreeBase, tree->key, wire[0], wire[1], &interrupt);
+    BOOL found = CDT_GetPCIInterrupt(tree->DeviceTreeBase, tree->key, wire[0], wire[1], &interrupt);
     print_interrupt(tree, prefix, found, &interrupt);
     return TRUE;
 }
@@ -709,7 +760,7 @@ static BOOL step_bus(void *context, const char *prefix, const char *operands)
 
     if (!logic_numbers(operands, block, LOGIC_COUNT_OF(block)))
         return FALSE;
-    APTR address = DT_GetBusAddressVirtual(tree->DeviceTreeBase, tree->key, (u64)block[0] << 32 | block[1], block[2]);
+    APTR address = CDT_GetBusAddress(tree->DeviceTreeBase, tree->key, (u64)block[0] << 32 | block[1], block[2]);
     print_answer(prefix, ".address", address != NULL, (ULONG)address);
     return TRUE;
 }
@@ -730,10 +781,64 @@ static BOOL step_dma(void *context, const char *prefix, const char *operands)
 
     if (!logic_numbers(operands, &index, 1))
         return FALSE;
-    BOOL found = DT_GetDmaWindow(tree->DeviceTreeBase, tree->key, index, &window);
-    print_wide(prefix, ".bus", found, window.start + window.offset);
-    print_answer(prefix, ".start", found, window.start);
-    print_answer(prefix, ".end", found, window.end);
+    BOOL found = CDT_GetDMARange(tree->DeviceTreeBase, tree->key, index, &window);
+    print_window(prefix, found, &window);
+    return TRUE;
+}
+
+/**
+ * step_find_dma() - Ask for the DMA window with a block of memory.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the block's address and length, and the bits of the device's DMA addresses.
+ *
+ * Return: FALSE for operands that are not three numbers.
+ */
+static BOOL step_find_dma(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    ULONG block[3];
+    struct dt_dma_window window = {0};
+
+    if (!logic_numbers(operands, block, LOGIC_COUNT_OF(block)))
+        return FALSE;
+    BOOL found = CDT_FindDMARange(tree->DeviceTreeBase, tree->key, (const void *)block[0], block[1], block[2], &window);
+    print_window(prefix, found, &window);
+    return TRUE;
+}
+
+/**
+ * step_reference() - Ask for an entry that refers to another node.
+ * @context: the program's state.
+ * @prefix: the step's prefix.
+ * @operands: the entry's index, the property, and the name of the property with the number of arguments.
+ *
+ * Return: FALSE for other operands.
+ */
+static BOOL step_reference(void *context, const char *prefix, const char *operands)
+{
+    struct Tree *tree = context;
+    struct Library *DeviceTreeBase = tree->DeviceTreeBase;
+    struct dt_reference reference = {0};
+    char text[PROPERTY_TEXT];
+    ULONG index;
+
+    if (operands == NULL || strlen(operands) >= sizeof(text))
+        return FALSE;
+    strcpy(text, operands);
+    char *property = strchr(text, '/');
+    if (property == NULL)
+        return FALSE;
+    *property++ = '\0';
+    char *cells_name = strchr(property, '/');
+    if (cells_name != NULL)
+        *cells_name++ = '\0';
+    if (!logic_numbers(text, &index, 1))
+        return FALSE;
+
+    BOOL found = CDT_GetReference(DeviceTreeBase, tree->key, property, cells_name, index, &reference);
+    logic_print_text(prefix, ".key", found ? (const char *)DT_GetKeyName(reference.key) : "none");
+    print_specifier(prefix, ".args", reference.args, reference.cells);
     return TRUE;
 }
 
@@ -752,7 +857,7 @@ static BOOL step_pin_free(void *context, const char *prefix, const char *operand
 
     if (!logic_numbers(operands, &pin, 1))
         return FALSE;
-    logic_print_flag(prefix, ".free", DT_IsPinFree(tree->DeviceTreeBase, tree->key, pin));
+    logic_print_flag(prefix, ".free", CDT_IsPinFree(tree->DeviceTreeBase, tree->key, pin));
     return TRUE;
 }
 
@@ -771,7 +876,7 @@ static BOOL step_channel_free(void *context, const char *prefix, const char *ope
 
     if (!logic_numbers(operands, &channel, 1))
         return FALSE;
-    logic_print_flag(prefix, ".free", DT_IsDmaChannelFree(tree->DeviceTreeBase, tree->key, channel));
+    logic_print_flag(prefix, ".free", CDT_IsDMAChannelFree(tree->DeviceTreeBase, tree->key, channel));
     return TRUE;
 }
 
@@ -792,7 +897,7 @@ static BOOL step_memory_region(void *context, const char *prefix, const char *op
 
     if (operands == NULL)
         return FALSE;
-    BOOL found = DT_GetMemoryRegion(tree->DeviceTreeBase, (CONST_STRPTR)operands, &region);
+    BOOL found = CDT_GetMemoryRegion(tree->DeviceTreeBase, (CONST_STRPTR)operands, &region);
     print_answer(prefix, ".base", found, region.base);
     print_answer(prefix, ".size", found, region.size);
     logic_print_text(prefix, ".cache", found ? caches[region.cache] : "none");
@@ -815,7 +920,7 @@ static BOOL step_region(void *context, const char *prefix, const char *operands)
 
     if (operands == NULL)
         return FALSE;
-    BOOL found = DT_GetEmu68Range(tree->DeviceTreeBase, (CONST_STRPTR)operands, &base, &size);
+    BOOL found = CDT_GetEmu68Range(tree->DeviceTreeBase, (CONST_STRPTR)operands, &base, &size);
     print_answer(prefix, ".base", found, base);
     print_answer(prefix, ".size", found, size);
     return TRUE;
@@ -846,6 +951,7 @@ static const struct LogicStep steps[] = {
     {"parent", step_parent},
     {"child", step_child},
     {"compatible", step_compatible},
+    {"entry", step_entry},
     {"available", step_available},
     {"cell", step_cell},
     {"value", step_value},
@@ -856,6 +962,8 @@ static const struct LogicStep steps[] = {
     {"pin", step_pin},
     {"bus", step_bus},
     {"dma", step_dma},
+    {"find-dma", step_find_dma},
+    {"reference", step_reference},
     {"pin-free", step_pin_free},
     {"channel-free", step_channel_free},
     {"memory-region", step_memory_region},

@@ -12,7 +12,7 @@
 /* ---- What Emu68 reserves: RAM, pins and DMA channels ---- */
 
 /**
- * DT_GetEmu68Range() - Read a memory region from a property of /emu68.
+ * CDT_GetEmu68Range() - Read a memory region from a property of /emu68.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @name: the property's name, for example "vc4-mem".
  * @base: receives the 68k address of the region.
@@ -20,7 +20,7 @@
  *
  * Return: TRUE; FALSE if Emu68 does not set the property. Then @base and @size are not changed.
  */
-BOOL DT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *size)
+BOOL CDT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *size)
 {
 	APTR key = DT_OpenKey((CONST_STRPTR) "/emu68");
 	if (key == NULL)
@@ -72,10 +72,10 @@ static BOOL dt_get_reserved_region(APTR DeviceTreeBase, CONST_STRPTR name, struc
 	APTR base = NULL;
 	struct dt_reg reg;
 
-	while (key != NULL && !(DT_IsCompatible(DeviceTreeBase, key, name) && DT_IsAvailable(DeviceTreeBase, key)))
+	while (key != NULL && !(CDT_IsCompatible(DeviceTreeBase, key, name) && CDT_IsAvailable(DeviceTreeBase, key)))
 		key = DT_GetChild(reserved, key);
 	if (dt_get_reg(DeviceTreeBase, key, 0, &reg))
-		base = DT_GetBusAddressVirtual(DeviceTreeBase, reserved, reg.start.addr, reg.size);
+		base = CDT_GetBusAddress(DeviceTreeBase, reserved, reg.start.addr, reg.size);
 	DT_CloseKey(reserved);
 
 	if (base == NULL)
@@ -86,52 +86,27 @@ static BOOL dt_get_reserved_region(APTR DeviceTreeBase, CONST_STRPTR name, struc
 }
 
 /**
- * DT_GetMemoryRegion() - Get a block of RAM that Emu68 reserves for one purpose.
+ * CDT_GetMemoryRegion() - Get a block of RAM that Emu68 reserves for one purpose.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @name: the "compatible" string of the region, for example "emu68,rtg-memory".
  * @region: receives its address, its size and how it is mapped.
  *
  * Return: TRUE; FALSE if Emu68 has no such region. Then @region is not changed.
  */
-BOOL DT_GetMemoryRegion(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory_region *region)
+BOOL CDT_GetMemoryRegion(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory_region *region)
 {
 	return dt_get_reserved_region(DeviceTreeBase, name, region) || dt_legacy_get_region(DeviceTreeBase, name, region);
 }
 
 /**
- * DT_IsPinFree() - Test whether a driver may take a pin of a GPIO controller.
- * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @controller: the controller's node.
- * @pin: the pin, from 0.
- *
- * Return: TRUE; FALSE if "gpio-reserved-ranges" of the controller contains the pin, or if @controller is NULL.
- */
-BOOL DT_IsPinFree(APTR DeviceTreeBase, APTR controller, u32 pin)
-{
-	struct dt_cells records = dt_property_cells(DeviceTreeBase, controller, "gpio-reserved-ranges");
-	struct dt_cells record; /* <first count> */
-
-	while (dt_take_cells(&records, 2, &record))
-	{
-		const u32 first = be32(record.at[0]);
-		const u32 count = be32(record.at[1]);
-
-		/* Compare the distance from the first pin, as first + count can overflow */
-		if (pin >= first && pin - first < count)
-			return FALSE;
-	}
-	return controller != NULL;
-}
-
-/**
- * DT_IsDmaChannelFree() - Test whether a driver may take a channel of a DMA controller.
+ * CDT_IsDMAChannelFree() - Test whether a driver may take a channel of a DMA controller.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @controller: the controller's node.
  * @channel: the channel: the number of its bit in the controller's mask.
  *
  * Return: TRUE if the bit is set or the controller has no mask; FALSE if not, or if @controller is NULL.
  */
-BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel)
+BOOL CDT_IsDMAChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel)
 {
 	const char *name = "dma-channel-mask";
 
@@ -170,7 +145,7 @@ BOOL DT_IsDmaChannelFree(APTR DeviceTreeBase, APTR controller, u32 channel)
  */
 static BOOL dt_get_system_timer(APTR DeviceTreeBase, struct clock *clock)
 {
-	APTR key = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2835-system-timer", DT_STATUS_ANY);
+	APTR key = CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "brcm,bcm2835-system-timer", DT_STATUS_ANY);
 	if (key == NULL)
 		return FALSE;
 
@@ -181,8 +156,8 @@ static BOOL dt_get_system_timer(APTR DeviceTreeBase, struct clock *clock)
 		return FALSE;
 	}
 
-	u8 *registers = DT_GetBaseAddressVirtual(DeviceTreeBase, key, 0);
-	if (registers == NULL && !DT_HasGuestRanges(DeviceTreeBase))
+	u8 *registers = CDT_GetRegAddress(DeviceTreeBase, key, 0);
+	if (registers == NULL && !CDT_HasGuestRanges(DeviceTreeBase))
 		registers = (u8 *)DT_LEGACY_SYSTEM_TIMER;
 	if (registers == NULL)
 		return FALSE;
@@ -228,11 +203,11 @@ static u32 dt_hpet_scale(u32 period)
  */
 static BOOL dt_get_hpet(APTR DeviceTreeBase, struct clock *clock)
 {
-	APTR key = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "intel,ce4100-hpet", DT_STATUS_OKAY);
+	APTR key = CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR) "intel,ce4100-hpet", DT_STATUS_OKAY);
 	if (key == NULL)
 		return FALSE;
 
-	u8 *registers = DT_GetBaseAddressVirtual(DeviceTreeBase, key, 0);
+	u8 *registers = CDT_GetRegAddress(DeviceTreeBase, key, 0);
 	if (registers == NULL)
 		return FALSE;
 
@@ -253,14 +228,14 @@ static BOOL dt_get_hpet(APTR DeviceTreeBase, struct clock *clock)
 }
 
 /**
- * DT_GetClock() - Find the clock that timing.h reads.
+ * CDT_GetClock() - Find the clock that timing.h reads.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @clock: receives the clock.
  *
  * Return: TRUE; FALSE if there is neither a system timer at 1 MHz nor a usable HPET. Then @clock is not
  * changed.
  */
-BOOL DT_GetClock(APTR DeviceTreeBase, struct clock *clock)
+BOOL CDT_GetClock(APTR DeviceTreeBase, struct clock *clock)
 {
 	return dt_get_system_timer(DeviceTreeBase, clock) || dt_get_hpet(DeviceTreeBase, clock);
 }
@@ -289,23 +264,23 @@ static APTR dt_diag_port(APTR DeviceTreeBase, const char *name, u32 missing)
 }
 
 /**
- * DT_GetDebugPort() - Get the address of Emu68's debug port, which takes single bytes.
+ * CDT_GetDebugPort() - Get the address of Emu68's debug port, which takes single bytes.
  * @DeviceTreeBase: devicetree.resource, or NULL.
  *
  * Return: the address.
  */
-APTR DT_GetDebugPort(APTR DeviceTreeBase)
+APTR CDT_GetDebugPort(APTR DeviceTreeBase)
 {
 	return dt_diag_port(DeviceTreeBase, "debug-port", DT_LEGACY_DEBUG_PORT);
 }
 
 /**
- * DT_GetDebugStringPort() - Get the address of Emu68's string port, which takes the address of a text.
+ * CDT_GetDebugStringPort() - Get the address of Emu68's string port, which takes the address of a text.
  * @DeviceTreeBase: devicetree.resource, or NULL.
  *
  * Return: the address; NULL if this Emu68 has no such port.
  */
-APTR DT_GetDebugStringPort(APTR DeviceTreeBase)
+APTR CDT_GetDebugStringPort(APTR DeviceTreeBase)
 {
 	return dt_diag_port(DeviceTreeBase, "putmsg-addr", 0);
 }
@@ -321,17 +296,17 @@ APTR DT_GetDebugStringPort(APTR DeviceTreeBase)
 #define DT_GIC_PPI_FIRST 16u /* the GIC's number of PPI 0 */
 
 /**
- * DT_GetGicNumber() - Get the number of an interrupt for gic400.library.
+ * CDT_GetGicNumber() - Get the number of an interrupt for gic400.library.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @interrupt: the interrupt, from DT_ResolveInterrupt() or DT_ResolvePciInterrupt().
+ * @interrupt: the interrupt, from CDT_GetInterrupt() or CDT_GetPCIInterrupt().
  *
  * Return: the number (SPI + 32, PPI + 16); -1 if the controller is not a GIC-400 or the interrupt is
  * neither an SPI nor a PPI.
  */
-s32 DT_GetGicNumber(APTR DeviceTreeBase, const struct dt_interrupt *interrupt)
+s32 CDT_GetGicNumber(APTR DeviceTreeBase, const struct dt_interrupt *interrupt)
 {
 	if (interrupt->cells < DT_GIC_CELLS_MIN ||
-		!DT_IsCompatible(DeviceTreeBase, interrupt->controller, (CONST_STRPTR)DT_GIC_COMPATIBLE))
+		!CDT_IsCompatible(DeviceTreeBase, interrupt->controller, (CONST_STRPTR)DT_GIC_COMPATIBLE))
 	{
 		Kprintf("[devtree] %s: %s is no GIC\n", __func__, DT_GetKeyName(interrupt->controller));
 		return -1;

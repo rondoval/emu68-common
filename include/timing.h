@@ -11,7 +11,7 @@
  * which counts in us; on a PC the HPET (High Precision Event Timer), whose tick is much
  * shorter and has a scale.
  *
- * DT_GetClock() (devtree.h) finds it.  A module asks once, when it starts, keeps the
+ * CDT_GetClock() (devtree.h) finds it.  A module asks once, when it starts, keeps the
  * structure in its base, unit or controller and passes its address to every call here.
  */
 struct clock

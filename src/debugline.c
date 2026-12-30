@@ -28,9 +28,9 @@ void debug_line_begin(struct debug_line *line, APTR DeviceTreeBase)
 	line->byte_port = NULL;
 	line->string_port = NULL;
 	if ((ULONG)line >= DEBUG_LINE_PI_RAM_START)
-		line->string_port = DT_GetDebugStringPort(DeviceTreeBase);
+		line->string_port = CDT_GetDebugStringPort(DeviceTreeBase);
 	if (line->string_port == NULL)
-		line->byte_port = DT_GetDebugPort(DeviceTreeBase);
+		line->byte_port = CDT_GetDebugPort(DeviceTreeBase);
 }
 
 /**

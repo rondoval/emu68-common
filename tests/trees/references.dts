@@ -1,0 +1,49 @@
+/dts-v1/;
+
+/* Made up: entries that refer to other nodes, and the ways in which they can be wrong. */
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	pins {
+		phandle = <1>;
+		#gpio-cells = <2>;
+	};
+	clock-one {
+		phandle = <2>;
+		#clock-cells = <0>;
+	};
+	clock-many {
+		phandle = <3>;
+		#clock-cells = <1>;
+	};
+	silent {
+		phandle = <4>;                          /* does not say how many arguments it takes */
+	};
+	controller {
+		phandle = <5>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+	greedy {
+		phandle = <6>;
+		#clock-cells = <0xffffffff>;
+	};
+
+	user {
+		mixed = <3 7>, <2>, <3 9>;              /* entries of different lengths */
+		hole = <1 5 0>, <0>, <1 6 1>;           /* the second one is empty */
+		short = <1 5 0>, <1 6>;                 /* the second one lacks an argument */
+		lost = <1 5 0>, <99 6 0>, <1 7 0>;      /* no node has the phandle 99 */
+		silent = <3 7>, <4>, <3 9>;
+		greedy = <6 1 2 3>;
+		plain = <2 99 3>;                       /* phandles alone */
+		nothing;
+
+		number = <7 8>;
+		high = <0xffffffff>;
+		byte = [01];
+
+		interrupts-extended = <5 1 4>, <0>, <5 2 8>;
+	};
+};

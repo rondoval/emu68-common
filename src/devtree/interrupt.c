@@ -26,26 +26,6 @@
 #define DT_PCI_BUS_SHIFT 16u	  /* position of the bus number there */
 
 /**
- * dt_take_node() - Remove a phandle from the start of a list of cells and find its node.
- * @DeviceTreeBase: the resource.
- * @list: the list. Afterwards it begins with the cell after the phandle.
- *
- * Return: the node; NULL if the list is empty or no node has this phandle.
- */
-static APTR dt_take_node(APTR DeviceTreeBase, struct dt_cells *list)
-{
-	struct dt_cells phandle;
-
-	if (!dt_take_cells(list, 1, &phandle))
-		return NULL;
-
-	APTR root = DT_OpenKey((CONST_STRPTR) "/");
-	APTR node = DT_FindByPHandle(DeviceTreeBase, root, be32(*phandle.at));
-	DT_CloseKey(root);
-	return node;
-}
-
-/**
  * dt_take_interrupt() - Remove an interrupt specifier from the start of a list of cells.
  * @DeviceTreeBase: the resource.
  * @parent: the interrupt parent. Its #interrupt-cells gives the length of the specifier.
@@ -81,8 +61,10 @@ static APTR dt_interrupt_parent(APTR DeviceTreeBase, APTR key)
 	while (key != NULL)
 	{
 		struct dt_cells named = dt_property_cells(DeviceTreeBase, key, "interrupt-parent");
-		if (named.count != 0)
-			return dt_take_node(DeviceTreeBase, &named);
+		struct dt_reference parent;
+
+		if (dt_take_reference(DeviceTreeBase, &named, NULL, &parent))
+			return parent.key;
 
 		key = DT_GetParent(key);
 		if (DT_FindProperty(key, (CONST_STRPTR) "#interrupt-cells") != NULL)
@@ -109,15 +91,22 @@ static APTR dt_interrupt_parent(APTR DeviceTreeBase, APTR key)
  */
 static BOOL dt_get_interrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt)
 {
-	const BOOL extended = DT_FindProperty(key, (CONST_STRPTR) "interrupts-extended") != NULL;
-	struct dt_cells list = dt_property_cells(DeviceTreeBase, key, extended ? "interrupts-extended" : "interrupts");
-	APTR parent = extended ? NULL : dt_interrupt_parent(DeviceTreeBase, key);
+	if (DT_FindProperty(key, (CONST_STRPTR) "interrupts-extended") != NULL)
+	{
+		struct dt_reference reference;
 
-	/* The entries can have different lengths, so read them one by one up to the requested one */
+		if (!CDT_GetReference(DeviceTreeBase, key, "interrupts-extended", "#interrupt-cells", index, &reference))
+			return FALSE;
+		*interrupt = (struct dt_interrupt){
+			.controller = reference.key, .specifier = reference.args, .cells = reference.cells};
+		return interrupt->cells != 0;
+	}
+
+	struct dt_cells list = dt_property_cells(DeviceTreeBase, key, "interrupts");
+	APTR parent = dt_interrupt_parent(DeviceTreeBase, key);
+
 	do
 	{
-		if (extended)
-			parent = dt_take_node(DeviceTreeBase, &list);
 		if (!dt_take_interrupt(DeviceTreeBase, parent, &list, interrupt))
 			return FALSE;
 	} while (index-- != 0);
@@ -221,15 +210,19 @@ static BOOL dt_map_interrupt(APTR DeviceTreeBase, struct dt_interrupt *interrupt
 	while (dt_take_cells(&map, child_cells, &child))
 	{
 		/* The "there" part. The node comes first, its properties give the length of the rest */
+		struct dt_reference parent;
 		struct dt_cells parent_address;
 		struct dt_interrupt wired;
-		APTR parent = dt_take_node(DeviceTreeBase, &map);
-		const u32 parent_cells = dt_property_value(DeviceTreeBase, parent, "#address-cells", 0);
+
+		if (!dt_take_reference(DeviceTreeBase, &map, NULL, &parent))
+			break;
+
+		const u32 parent_cells = dt_property_value(DeviceTreeBase, parent.key, "#address-cells", 0);
 
 		/* Read the whole entry before comparing it, so that the next iteration starts at the next
 		 * entry. If the node does not exist, the length is unknown and the rest of the map cannot be read. */
 		if (!dt_take_cells(&map, parent_cells, &parent_address) ||
-			!dt_take_interrupt(DeviceTreeBase, parent, &map, &wired))
+			!dt_take_interrupt(DeviceTreeBase, parent.key, &map, &wired))
 			break;
 
 		/* If "here" matches the interrupt, "there" is the result */
@@ -268,7 +261,7 @@ static BOOL dt_to_controller(APTR DeviceTreeBase, struct dt_interrupt *interrupt
 }
 
 /**
- * DT_ResolveInterrupt() - Get an interrupt of a device.
+ * CDT_GetInterrupt() - Get an interrupt of a device.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @key: the node of the device.
  * @index: the number of the interrupt, from 0.
@@ -280,7 +273,7 @@ static BOOL dt_to_controller(APTR DeviceTreeBase, struct dt_interrupt *interrupt
  * Return: TRUE; FALSE if the node has no such interrupt or the interrupt does not arrive at a controller.
  * Then @interrupt is not changed.
  */
-BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt)
+BOOL CDT_GetInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_interrupt *interrupt)
 {
 	struct dt_interrupt found;
 	struct dt_cells address = dt_unit_address(DeviceTreeBase, key);
@@ -297,7 +290,7 @@ BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_int
 }
 
 /**
- * DT_ResolvePciInterrupt() - Get the interrupt of a PCI device.
+ * CDT_GetPCIInterrupt() - Get the interrupt of a PCI device.
  * @DeviceTreeBase: devicetree.resource, opened by the caller.
  * @bridge: the node of the PCI host bridge.
  * @devfn: the device's number on the root bus, device << 3 | function.
@@ -311,7 +304,7 @@ BOOL DT_ResolveInterrupt(APTR DeviceTreeBase, APTR key, u32 index, struct dt_int
  * bridge has no entry for the pin or the interrupt does not arrive at a controller. Then @interrupt is not
  * changed.
  */
-BOOL DT_ResolvePciInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt)
+BOOL CDT_GetPCIInterrupt(APTR DeviceTreeBase, APTR bridge, u32 devfn, u32 pin, struct dt_interrupt *interrupt)
 {
 	/* PCI devices have no node. These are the values its "reg" and "interrupts" would have. The first cell
 	 * of "bus-range" is the number of the root bus. Without the property it is 0 */

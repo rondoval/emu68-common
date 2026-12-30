@@ -5,8 +5,9 @@
 /*
  * Reading properties. For the files of this directory only.
  *
- * cells.c, find.c, translate.c and interrupt.c have the same functions as the files of that name in
- * devicetree.resource 2.0, which offers them as calls of its own. A fix in one place belongs in the
+ * cells.c, find.c, property.c, translate.c and interrupt.c have the same functions as the files of that
+ * name in devicetree.resource 2.0, which offers them as calls of its own: CDT_GetInterrupt() here is
+ * DT_GetInterrupt() there. A fix in one place belongs in the
  * other too. What only emu68-common has: the prints, the calls into legacy.c, and emu68.c.
  */
 
@@ -43,6 +44,8 @@ struct dt_cells dt_property_cells(APTR DeviceTreeBase, APTR key, const char *pro
 u32 dt_cell(const struct dt_cells *cells, u32 index, u32 def_val);
 u32 dt_property_value(APTR DeviceTreeBase, APTR key, const char *propname, u32 def_val);
 BOOL dt_take_cells(struct dt_cells *list, u32 count, struct dt_cells *taken);
+BOOL dt_take_reference(APTR DeviceTreeBase, struct dt_cells *list, const char *cells_name,
+					   struct dt_reference *reference);
 BOOL dt_is_string(APTR DeviceTreeBase, APTR property, const char *text);
 
 #endif /* DEVTREE_CELLS_H */

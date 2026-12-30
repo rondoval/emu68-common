@@ -101,8 +101,26 @@ def test_a_size_is_what_the_buses_map(ask):
 
 
 def test_a_tree_of_an_older_emu68_gives_no_address(ask):
-    _, *steps = ask("pi5", "open=/axi/pcie@1000110000", "reg=0", "dma=0", "bus=0,0,1")
-    assert [error(step) for step in steps] == [NO_GUEST_RANGES] * 3
+    _, *steps = ask("pi5", "open=/axi/pcie@1000110000", "reg=0", "dma=0", "bus=0,0,1",
+                   "find-dma=0x20000000,16,32")
+    assert [error(step) for step in steps] == [NO_GUEST_RANGES] * 4
+
+
+def test_the_dma_range_of_a_block(ask):
+    _, block, none = ask("cm4-guest", "alias=gpio", "find-dma=0x20000000,0x1000,32", "find-dma=0x20000000,0x1000,31")
+    assert (error(block), int(block["start"]), int(block["end"]), int(block["bus"], 16)) == (
+        OK, 0x01000000, 0x40000000, 0xc1000000)
+    assert (error(none), int(none["end"])) == (NOT_FOUND, 0)
+
+
+def test_a_reference_a_number_and_a_pin(ask):
+    _, led, none, number, missing, _, taken, free = ask(
+        "cm4-guest", "open=/leds/led-act", "gpio=0", "gpio=1", "cell=gpios", "cell=nothing",
+        "alias=gpio", "pin-free=29", "pin-free=30")
+    assert (error(led), led["key"], led["args"]) == (OK, "gpio@7e200000", "0x2a 0x0")
+    assert error(none) == NOT_FOUND
+    assert int(number["cell"]) != -1 and int(missing["cell"]) & 0xffffffff == 0xffffffff
+    assert (taken["free"], free["free"]) == ("no", "yes")
 
 
 def test_version_1_has_none_of_the_calls(logic_program, blobs):

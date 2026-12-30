@@ -100,29 +100,15 @@ BOOL dt_is_string(APTR DeviceTreeBase, APTR property, const char *text)
 }
 
 /**
- * DT_GetNumber() - Combine cells into one number.
+ * CDT_ReadCells() - Combine cells into one number.
  * @ptr: the first cell, the most significant one.
  * @cells: the number of cells. If there are more than two, only the last two are used.
  *
  * Return: the number; 0 if @cells is 0.
  */
-u64 DT_GetNumber(const __be32 *ptr, u32 cells)
+u64 CDT_ReadCells(const __be32 *ptr, u32 cells)
 {
 	const struct dt_cells list = {.at = ptr, .count = cells};
 
 	return dt_number(&list);
-}
-
-/**
- * DT_GetPropertyValueULONG() - Read a property that consists of one number.
- * @DeviceTreeBase: devicetree.resource, opened by the caller.
- * @key: the node.
- * @propname: the property's name.
- * @def_val: the value to return if the property is missing or empty.
- *
- * Return: the property's first cell, or @def_val.
- */
-u32 DT_GetPropertyValueULONG(APTR DeviceTreeBase, APTR key, const char *propname, u32 def_val)
-{
-	return dt_property_value(DeviceTreeBase, key, propname, def_val);
 }

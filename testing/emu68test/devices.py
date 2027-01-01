@@ -105,6 +105,28 @@ def cm4_both(reach: tuple[Window, ...]) -> tuple[Device, ...]:
 
 PI5_COMPATIBLE_XHCI = "snps,dwc3"
 
+
+def pi5_old(gic: tuple[int | None, ...]) -> tuple[Device, ...]:
+    """A Pi 5 with an Emu68 that does not set guest-ranges: the addresses of pi5-guest, but for the GIC's in a beta."""
+    return (
+        Device("gic", "phandle=1", "arm,gic-400", gic, (25,)),
+        # By its path: until mailbox.resource finds this node, the alias leads to /emu68/bcm2712-mbox (8.4)
+        Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (0xF4013880,), (65,), UNREACHED),
+        Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (0xF4003000,), (96, 97, 98, 99)),
+        Device("sd", "alias=mmc0", "brcm,bcm2712-sdhci", (0xF6FFF000, 0xF6FFF400), (305,), UNREACHED),
+        Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (0xF7504318,)),
+        Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (0xF6119500,)),
+        Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (0xF6110000,), (255, 256), PI5_RAM),
+        Device("hevc", PI5_HEVC, "raspberrypi,hevc-dec", (0xF6800000, 0xF6840000), (130,), PI5_RAM),
+        Device("rp1-xhci0", f"open={RP1}/usb@200000", PI5_COMPATIBLE_XHCI, (0xF3200000,), (None,), PI5_RP1,
+               lines("rp1", (31, 1))),
+        Device("rp1-xhci1", f"open={RP1}/usb@300000", PI5_COMPATIBLE_XHCI, (0xF3300000,), (None,), PI5_RP1,
+               lines("rp1", (36, 1))),
+        Device("rp1-gpio", f"open={RP1}/gpio@d0000", "raspberrypi,rp1-gpio", (0xF30D0000, 0xF30E0000, 0xF30F0000), (None,),
+               lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
+    )
+
+
 DEVICES: dict[str, tuple[Device, ...]] = {
     "cm4": (
         *cm4_both(CM4_SOC),
@@ -125,24 +147,11 @@ DEVICES: dict[str, tuple[Device, ...]] = {
         Device("hevc", CM4_HEVC, "raspberrypi,hevc-dec", (0xF2B00000, 0xF2B10000), (130,), CM4_GUEST_SCB),
         Device("sd", "alias=mmc0", "brcm,bcm2711-emmc2", (0xF2340000,), (158,), CM4_GUEST_RAM),
     ),
-    # The PI5's beta kernel: no ranges lead to a 68k address, so there is no register address to answer.
-    "pi5": (
-        Device("gic", "phandle=1", "arm,gic-400", (None, None), (25,)),
-        # By its path: until mailbox.resource finds this node, the alias leads to /emu68/bcm2712-mbox (8.4)
-        Device("mailbox", f"open={VC7}/mailbox@7c013880", "brcm,bcm2835-mbox", (None,), (65,), UNREACHED),
-        Device("timer", f"open={VC7}/timer@7c003000", "brcm,bcm2835-system-timer", (None,), (96, 97, 98, 99)),
-        Device("sd", "alias=mmc0", "brcm,bcm2712-sdhci", (None, None), (305,), UNREACHED),
-        Device("reset", f"open={VC7}/reset-controller@1504318", "brcm,brcmstb-reset", (None,)),
-        Device("rescal", f"open={VC7}/reset-controller@119500", "brcm,bcm7216-pcie-sata-rescal", (None,)),
-        Device("pcie1", "open=/axi/pcie@1000110000", "brcm,bcm2712-pcie", (None,), (255, 256), PI5_RAM),
-        Device("hevc", PI5_HEVC, "raspberrypi,hevc-dec", (None, None), (130,), PI5_RAM),
-        Device("rp1-xhci0", f"open={RP1}/usb@200000", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
-               lines("rp1", (31, 1))),
-        Device("rp1-xhci1", f"open={RP1}/usb@300000", PI5_COMPATIBLE_XHCI, (None,), (None,), PI5_RP1,
-               lines("rp1", (36, 1))),
-        Device("rp1-gpio", f"open={RP1}/gpio@d0000", "raspberrypi,rp1-gpio", (None, None, None), (None,),
-               lines=lines("rp1", (0, 4), (1, 4), (2, 4))),
-    ),
+    # No ranges of the beta's tree lead to a 68k address, but it lists the blocks Emu68 maps (8.1). The GIC lies in
+    # none of them.
+    "pi5": pi5_old((None, None)),
+    # Emu68 26.0 has 68k addresses in the ranges of /soc@107c000000, the GIC's too
+    "pi5-v26": pi5_old((0xF2480000, 0xF2481000)),
     # An RP1 interrupt is no GIC number: section 6 routes it (step 4e; xHCI 0, line 31, ends at GIC 191).
     "pi5-guest": (
         Device("gic", "phandle=1", "arm,gic-400", (0xF2480000, 0xF2481000), (25,)),

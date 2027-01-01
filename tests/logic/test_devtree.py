@@ -23,7 +23,7 @@ pytestmark = pytest.mark.logic
 
 PROGRAM = "tests/logic/LogicDevtree"
 SOURCES = Path(__file__).resolve().parents[1] / "trees"
-TREES = ("cm4", "cm4-guest", "pi5", "pi5-guest", "pi3", "pi3-guest")
+TREES = ("cm4", "cm4-guest", "pi5", "pi5-v26", "pi5-guest", "pi3", "pi3-guest")
 MADE_UP = ("pi3-regions", "shapes", "timer-lost", "timer-slow",     # for one question each; no device list
            "hpet", "hpet-both", "hpet-off", "hpet-today", "references")
 
@@ -154,6 +154,14 @@ def test_emu68s_regions_above_memory_are_within_reach(ask, tree, registers):
     """A board with 1 GiB: vchiq's pool in the cma zone and the RTG memory lie above the end of /memory, and the
     VideoCore reaches them. Chip RAM and other memory above the regions stay out."""
     assert windows(ask, tree, PI3_VCHIQ) == PI3_REGIONS_SOC + registers
+
+
+def test_a_block_is_mapped_whole_or_not_at_all_on_an_older_pi5(ask):
+    """The RP1's block of /emu68/bcm2712-mmio has 4 MiB at 0x1f_00000000, and there is none just before or after."""
+    _, whole, last, over, before, after = ask("pi5-v26", "open=/axi", "bus=0x1f,0,0x400000", "bus=0x1f,0x3fffff,1",
+                                              "bus=0x1f,0,0x400001", "bus=0x1e,0xffffffff,1", "bus=0x1f,0x400000,1")
+    assert [number(step["address"]) for step in (whole, last, over, before, after)] == [
+        0xF3000000, 0xF33FFFFF, None, None, None]
 
 
 def _found(ask, tree: str, name: str, any_status: bool = False, most: int = 4) -> set[str]:
@@ -604,8 +612,7 @@ def test_only_the_new_form_carries_the_flag(ask):
 
 @pytest.mark.parametrize("tree, address", [
     ("cm4", 0xF2003000), ("cm4-guest", 0xF2003000), ("pi3", 0xF2003000), ("pi3-guest", 0xF2003000),
-    ("pi5", 0xF2003000),            # its ranges lead nowhere: where every older Emu68 has the timer
-    ("pi5-guest", 0xF4003000),
+    ("pi5", 0xF4003000), ("pi5-v26", 0xF4003000), ("pi5-guest", 0xF4003000),
     ("hpet-both", 0xF2003000),      # before the HPET
 ])
 def test_the_clock_of_a_pi_is_the_system_timer_whatever_its_status(ask, tree, address):

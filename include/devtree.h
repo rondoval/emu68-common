@@ -116,8 +116,9 @@ BOOL CDT_GetReference(APTR DeviceTreeBase, APTR key, const char *propname, const
  * entry, starting at 0. NULL if there is no such entry, if a bus between the device and the root
  * does not map its first byte, or if the address is above 4 GiB.
  *
- * Legacy mode: an old Emu68 has 68k addresses only in the "ranges" of /soc and /scb. For a
- * device on any other bus the result is NULL.
+ * Legacy mode: an old Emu68 has 68k addresses only in the "ranges" of /soc and /scb. On a Pi 5
+ * it also lists the three large blocks of registers that it maps, which contain the devices of
+ * the RP1 and of /axi. For any other device the result is NULL.
  */
 APTR CDT_GetRegAddress(APTR DeviceTreeBase, APTR key, u32 index);
 
@@ -258,8 +259,8 @@ BOOL CDT_GetEmu68Range(APTR DeviceTreeBase, CONST_STRPTR name, u32 *base, u32 *s
  * "disabled" on a Pi 3, Pi 4 and CM4, as Linux has a better clock there, and an older
  * Emu68 leaves that.
  *
- * Legacy mode: where the tree leads to no address for the system timer, as on the first
- * Emu68 builds for the Pi 5, it is where every older Emu68 has it.  The HPET's node is
+ * Legacy mode: where the tree leads to no address for the system timer, it is where every
+ * older Emu68 has it.  The HPET's node is
  * directly under the root, where only an Emu68 with "guest-ranges" gives 68k addresses.
  */
 struct clock;

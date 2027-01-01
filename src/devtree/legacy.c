@@ -24,13 +24,27 @@ static const struct dt_legacy_region dt_legacy_regions[] = {
 
 #define DT_LEGACY_REGIONS (sizeof(dt_legacy_regions) / sizeof(dt_legacy_regions[0]))
 
+/* The node of a Pi 5 that lists the blocks of registers Emu68 maps, one property each */
+#define DT_LEGACY_BLOCKS "/emu68/bcm2712-mmio"
+
+/* The cells of such a property */
+enum dt_legacy_block_cell
+{
+	DT_LEGACY_BLOCK_HOST_HIGH, /* the host address of the block, upper 32 bits */
+	DT_LEGACY_BLOCK_HOST_LOW,  /* lower 32 bits */
+	DT_LEGACY_BLOCK_ADDRESS,   /* the 68k address of the block */
+	DT_LEGACY_BLOCK_SIZE,	   /* in bytes */
+	DT_LEGACY_BLOCK_CELLS
+};
+
 /**
  * dt_legacy_is_rewritten() - Test whether Emu68 changed the "ranges" of a bus to 68k addresses.
  * @DeviceTreeBase: the resource.
  * @bus: the node of the bus, directly below the root; can be NULL.
  *
- * These versions did it for /soc and /scb of a Pi 3, Pi 4 and CM4. The whole name is compared, as
- * soc@107c000000 of a Pi 5 was not changed.
+ * These versions did it for /soc and /scb of a Pi 3, Pi 4 and CM4, and Emu68 26.0 for /soc@107c000000 of
+ * a Pi 5. The betas for the Pi 5 left that one as it was. There it gives host addresses above 4 GiB, so the
+ * caller tests for those first. The whole name is compared.
  *
  * Return: TRUE if it did; FALSE for any other node and for NULL.
  */
@@ -40,7 +54,44 @@ BOOL dt_legacy_is_rewritten(APTR DeviceTreeBase, APTR bus)
 		return FALSE;
 
 	const char *name = (const char *)DT_GetKeyName(bus);
-	return strcmp(name, "soc") == 0 || strcmp(name, "scb") == 0;
+	return strcmp(name, "soc") == 0 || strcmp(name, "scb") == 0 || strcmp(name, "soc@107c000000") == 0;
+}
+
+/**
+ * dt_legacy_from_host() - Translate a host address of a Pi 5 to a 68k address.
+ * @DeviceTreeBase: the resource.
+ * @host: the host address, above 4 GiB as those of all registers of a Pi 5. Receives the 68k address.
+ * @required: the number of bytes that have to be mapped.
+ *
+ * Return: TRUE; FALSE if no block that Emu68 maps contains all the bytes, or on any other Pi, whose tree
+ * does not list blocks. Then @host is not changed.
+ */
+BOOL dt_legacy_from_host(APTR DeviceTreeBase, u64 *host, u64 required)
+{
+	APTR blocks = DT_OpenKey((CONST_STRPTR)DT_LEGACY_BLOCKS);
+	BOOL found = FALSE;
+
+	if (blocks == NULL)
+		return FALSE;
+
+	for (APTR prop = DT_GetProperty(blocks, NULL); prop != NULL && !found; prop = DT_GetProperty(blocks, prop))
+	{
+		if (DT_GetPropLen(prop) != DT_LEGACY_BLOCK_CELLS * sizeof(__be32))
+			continue;
+
+		const __be32 *cells = DT_GetPropValue(prop);
+		const u64 start = (u64)be32(cells[DT_LEGACY_BLOCK_HOST_HIGH]) << 32 | be32(cells[DT_LEGACY_BLOCK_HOST_LOW]);
+		const u32 size = be32(cells[DT_LEGACY_BLOCK_SIZE]);
+		const u64 offset = *host - start;
+
+		if (*host >= start && offset < size && required <= size - offset)
+		{
+			*host = be32(cells[DT_LEGACY_BLOCK_ADDRESS]) + offset;
+			found = TRUE;
+		}
+	}
+	DT_CloseKey(blocks);
+	return found;
 }
 
 /**

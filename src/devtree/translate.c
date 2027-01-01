@@ -233,6 +233,12 @@ static BOOL dt_to_68k(APTR DeviceTreeBase, APTR bus, struct dt_span *span, APTR 
 		crossed = bus;
 	}
 
+	if (span->start.addr > DT_ADDRESS_MAX && !CDT_HasGuestRanges(DeviceTreeBase) &&
+		dt_legacy_from_host(DeviceTreeBase, &span->start.addr, span->required))
+	{
+		*address = (APTR)(u32)span->start.addr;
+		return TRUE;
+	}
 	if (span->start.addr > DT_ADDRESS_MAX || span->required - 1 > DT_ADDRESS_MAX - span->start.addr)
 	{
 		Kprintf("[devtree] %s: 0x%lx%08lx is no 68k address\n", __func__, (ULONG)(span->start.addr >> 32),

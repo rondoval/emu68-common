@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * pi5-v26.dts - pi5.dts as Emu68 26.0 hands it over, DERIVED: 26.0 writes 68k
+ * addresses in the "ranges" of /soc@107c000000 (bcm2712_map_mmio_and_dt(),
+ * start_bcm2712.c), where the betas left the firmware's. The third record is
+ * the lower part of /axi. The interrupt controller lies in none of the blocks
+ * of /emu68/bcm2712-mmio, so only the second record leads to it.
+ */
+/include/ "pi5.dts"
+
+/ {     /* #address-cells = <2>, #size-cells = <1> or more; /soc: one cell each */
+	soc@107c000000 {
+		ranges = <0x7c000000 0x00 0xf4000000 0x02000000
+			  0x7fff9000 0x00 0xf2480000 0x00003000
+			  0x00000000 0x00 0xf6000000 0x02000000>;
+	};
+};

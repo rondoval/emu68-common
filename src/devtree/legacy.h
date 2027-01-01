@@ -16,6 +16,7 @@
 #define DT_LEGACY_DEBUG_PORT 0xDEADBEEFu   /* the debug port, if the tree has no "debug-port" */
 
 BOOL dt_legacy_is_rewritten(APTR DeviceTreeBase, APTR bus);
+BOOL dt_legacy_from_host(APTR DeviceTreeBase, u64 *host, u64 required);
 BOOL dt_legacy_get_region(APTR DeviceTreeBase, CONST_STRPTR name, struct dt_memory_region *region);
 struct dt_dma dt_legacy_ram(APTR DeviceTreeBase);
 

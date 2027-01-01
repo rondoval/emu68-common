@@ -42,7 +42,8 @@ Changes since 2.10.0.
   RP1; on a Pi 4 and CM4, whose Emu68 rewrites only `/soc` and `/scb`, it gave the
   ARM's address for a device under any other bus, such as the SD controller. The
   addresses of the devices our drivers use on a Pi 3, Pi 4 and CM4 are the same
-  as before.
+  as before. On a Pi 5 it finds the devices of the SoC and the RP1 on Emu68 26.0 too,
+  which does not set `guest-ranges`.
 - **`DT_GetInterrupt()` is gone** (`devtree.h`). It took any interrupt controller for
   a GIC, and gave a wrong number for the devices in the Pi 5's RP1 and for every
   device of a Pi 3. A driver takes its interrupt with `CDT_GetInterrupt()` and

@@ -133,8 +133,8 @@ Changes since 2.10.0.
 - **`devtree.h`: `CDT_HasGuestRanges()`** tells whether Emu68 marks its tree as one
   whose root addresses are all 68k addresses. No released Emu68 does yet. The other
   calls ask it themselves and work with either kind of tree.
-- **`emu68_features.h`: `emu68_probe_version()`** tells whether this Emu68 is 1.1.0-beta.1
-  or newer, the oldest the driver stack supports. **`emu68check VERSION`** gives the
+- **`emu68_features.h`: `emu68_probe_version()`** tells whether this Emu68 is 26.0 or newer,
+  the oldest the driver stack supports. **`emu68check VERSION`** gives the
   installer the answer, and **`emu68check GIC400`** tells it whether the
   `gic400.library` in memory is Emu68's own.
 - **`types.h`: `bus_addr_t`,** 64 bits wide, names an address as a device on the bus

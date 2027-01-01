@@ -13,7 +13,7 @@
  *     10  no devicetree.resource: not running under Emu68 at all
  *
  *   emu68check VERSION
- *     0   this Emu68 is 1.1.0-beta.1 or newer
+ *     0   this Emu68 is 26.0 or newer
  *     5   it is older
  *     10  no devicetree.resource: not running under Emu68 at all
  *
@@ -81,7 +81,7 @@ static int check_rangeops(void)
 /**
  * check_version() - Tell whether this Emu68 is new enough for the stack.
  *
- * Return: RETURN_OK for 1.1.0-beta.1 and newer, RETURN_WARN for an older one,
+ * Return: RETURN_OK for 26.0 and newer, RETURN_WARN for an older one,
  * RETURN_ERROR when this is not Emu68.
  */
 static int check_version(void)
@@ -195,7 +195,7 @@ int main(int argc, char **argv)
                "Usage: emu68check RANGEOPS | VERSION | GIC400 | BSDSOCKET | OPENPCI | LSPCI\n"
                "  RANGEOPS:  RC 0 firmware has the dcache-range-ops capability,\n"
                "             5 absent, 10 not running under Emu68\n"
-               "  VERSION:   RC 0 Emu68 is 1.1.0-beta.1 or newer,\n"
+               "  VERSION:   RC 0 Emu68 is 26.0 or newer,\n"
                "             5 older, 10 not running under Emu68\n"
                "  GIC400:    RC 0 the gic400.library in memory is Emu68's own,\n"
                "             5 another copy or none, 10 not running under Emu68\n"

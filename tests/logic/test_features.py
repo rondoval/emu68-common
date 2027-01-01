@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0 OR GPL-2.0+
 """The version probe of include/emu68_features.h, as LogicFeatures runs it under vamos: which Emu68 the stack's
-installer takes for new enough. The strings are those of the kernels published as each version, the Pi 5's
-beta included."""
+installer takes for new enough. Only the number decides: the string is there to show that it does not."""
 from __future__ import annotations
 
 import pytest
@@ -10,7 +9,7 @@ pytestmark = pytest.mark.logic
 
 PROGRAM = "tests/logic/LogicFeatures"
 
-CELLS_1_1_0 = "version = <1 1 0>;"
+CELLS_26_0 = "version = <26 0 0>;"
 
 
 def idstring(version: str) -> str:
@@ -28,24 +27,17 @@ def probe(logic_program, tree_blobs, tmp_path):
     return answer
 
 
-@pytest.mark.parametrize("version", ["1.1.0-beta.1", "1.1.0-beta.2", "1.1.0-rc.1", "1.1.0"])
-def test_a_1_1_0_is_supported_from_its_first_beta_on(probe, version):
-    assert probe(f"emu68 {{ {CELLS_1_1_0} {idstring(version)} }};") == "supported"
-
-
-@pytest.mark.parametrize("version", ["1.1.0-alpha.1", "1.1.0-alpha.2"])
-def test_an_alpha_of_1_1_0_is_old_although_its_number_is_the_same(probe, version):
-    assert probe(f"emu68 {{ {CELLS_1_1_0} {idstring(version)} }};") == "old"
-
-
 @pytest.mark.parametrize("cells, version, answer", [
-    ("1 0 999", "1.0.999", "old"),
-    ("0 16 0", "0.16.0", "old"),
-    ("1 1 1", "1.1.1-alpha.1", "supported"),
-    ("1 2 0", "1.2.0-alpha.1", "supported"),
-    ("2 0 0", "2.0.0", "supported"),
+    ("26 0 0", "26.0", "supported"),
+    ("26 0 1", "26.0.1", "supported"),
+    ("26 1 0", "26.1", "supported"),
+    ("27 0 0", "27.0", "supported"),
+    ("25 9 9", "25.9.9", "old"),
+    ("1 1 0", "1.1.0-alpha.2", "old"),
+    ("1 1 0", "1.1.0-beta.1", "old"),
+    ("1 26 0", "1.26.0", "old"),
 ])
-def test_another_number_decides_alone(probe, cells, version, answer):
+def test_an_emu68_is_supported_from_26_0_on(probe, cells, version, answer):
     assert probe(f"emu68 {{ version = <{cells}>; {idstring(version)} }};") == answer
 
 
@@ -57,16 +49,14 @@ def test_emu68_1_0_7_has_no_number_and_no_nul_and_is_old(probe):
 @pytest.mark.parametrize("nodes", [
     "",
     "emu68 { };",
-    f"emu68 {{ {CELLS_1_1_0} }};",
-    f"emu68 {{ version = <1 1>; {idstring('1.1.0')} }};",
-], ids=["no node", "an empty node", "no string", "a short number"])
+    f"emu68 {{ version = <26 0>; {idstring('26.0')} }};",
+], ids=["no node", "an empty node", "a short number"])
 def test_an_emu68_that_does_not_say_is_old(probe, nodes):
     assert probe(nodes) == "old"
 
 
-def test_a_string_that_ends_in_the_tag_is_read_to_its_last_byte(probe):
-    text = " ".join(f"{ord(letter):02x}" for letter in "1.1.0-alpha")
-    assert probe(f"emu68 {{ {CELLS_1_1_0} idstring = [{text}]; }};") == "old"
+def test_the_number_is_enough(probe):
+    assert probe(f"emu68 {{ {CELLS_26_0} }};") == "supported"
 
 
 def test_without_the_resource_it_is_not_emu68(logic_program):

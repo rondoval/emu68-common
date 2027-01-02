@@ -6,6 +6,10 @@ Changes since 2.10.0.
 
 ## Breaking changes
 
+- **The cache calls go through exec unless a build asks for the opcodes** (`cache_ops.h`):
+  `EMU68_FORCE_LVO_CACHE_OPS` is `ON` by default, it was `OFF`. The drivers are as fast, and a new
+  `68040.library` in Emu68 works with drivers that are already built. A build directory from before
+  keeps `OFF`: delete it.
 - **The major version is 3.** A component asks for it with
   `find_package(Emu68Common 3.0 ...)`; a request for 2.x is refused.
 - **Every device tree helper has a new name with the prefix `CDT_`** (`devtree.h`). A helper is

@@ -39,6 +39,8 @@
  *   A zero-length range op emits NOTHING (the handler cbz-skips it) — it is
  *   never a barrier.  On a pre-NoSync Emu68 the bit is ignored at translation
  *   time (per-op barrier still emitted), so setting it is always safe.
+ *   68040.library 2.1 honours it in CachePreDMA.  In CachePostDMA it cleans the
+ *   range's first and last line beforehand, and that always ends in one dsb.
  *
  *   SHARP EDGE: NoSync on an INVALIDATE is only legal if a dsb (a non-NoSync
  *   op or emu68_barrier()) executes before ANY CPU read of the region — a
@@ -66,8 +68,9 @@
  * bits), contexts, stream arrays, TSB: those are BIDIRECTIONAL (pass 0 or
  * both bits), same trap as Linux FROM_DEVICE vs BIDIRECTIONAL.
  *
- * The LVO tier and 68040.library mask the bit out and fall back to
- * clean+invalidate — a safe superset — so forwarding it is always harmless. */
+ * 68040.library 2.1 ignores the bit and does clean+invalidate, a safe superset.
+ * Callers pass it all the same: a later 68040.library may use it, so bits 4 and 5
+ * must keep their meaning there. */
 #ifndef DMA_WriteToRAM
 #define DMA_WriteToRAM (1L << 5)
 #endif
@@ -88,9 +91,15 @@
  *
  * Define EMU68_FORCE_LVO_CACHE_OPS to route cache_pre_dma()/cache_post_dma()
  * through the exec LVO instead — set by the EMU68_FORCE_LVO_CACHE_OPS CMake
- * option (see emu68-common/cmake/Emu68CommonCacheOps.cmake).  Both settings
- * ship: ON builds the standard archives that run on any Emu68 release, OFF
- * builds the "-rangeops" archives with the inline fast path.
+ * option (see emu68-common/cmake/Emu68CommonCacheOps.cmake), which is ON by
+ * default and in every release; the host tests need it too, as vamos does not
+ * know the opcode.  OFF, the inline path, is for a comparison.
+ *
+ * The inline path works as long as the 68k may execute the opcode in user mode,
+ * where the drivers' tasks run.  An Emu68 that allows it in supervisor mode only
+ * has to advertise another revision of dcache-range-ops: drivers built inline
+ * accept revision 1 alone, and so refuse to load there instead of taking a
+ * privilege violation.
  * A zero-length range is safe in both paths (cbz-skipped).
  *
  * The invalidate (0xF440) discards whole cache lines and, unlike the exec

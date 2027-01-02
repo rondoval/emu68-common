@@ -41,7 +41,7 @@ void cache_post_dma(APTR addr, ULONG len, ULONG flags);
 
 A buffer the device writes needs both ops — clean+invalidate before it is armed to hardware, invalidate after DMA — and never just the post op: a dirty line at DMA time corrupts the payload. The private `DMAF_NoSync` flag suppresses the trailing hardware barrier so a batch of ops pays one instead of one per op, closed with a single `emu68_barrier()` (`barrier.h`).
 
-The inline fast path needs an Emu68 with the dcache extensions, which advertises the opcode as the `/emu68` device-tree property `dcache-range-ops`; drivers built for it gate device init on `emu68_has_dcache_range_ops()` (`emu68_features.h`) and refuse to load on firmware without it. Set `EMU68_FORCE_LVO_CACHE_OPS` (see *Cache-ops LVO fallback* below) to route through the plain exec LVO calls instead, which run on any Emu68 release.
+By default both call exec, as releases do. With `EMU68_FORCE_LVO_CACHE_OPS=OFF` (see *How the cache calls are made* below) they emit the opcode inline. That needs an Emu68 with the dcache extensions, which advertises the opcode as the `/emu68` device-tree property `dcache-range-ops`; drivers built that way gate device init on `emu68_has_dcache_range_ops()` (`emu68_features.h`) and refuse to load on firmware without it.
 
 ## memcheck (`tools/`)
 
@@ -178,29 +178,23 @@ generates each SFD's FD file there, `<base>_lib.fd` as in the NDK, for a
 library that ships one. The module finds sfdc itself
 (`/opt/m68k-amigaos/bin` in the build container).
 
-### Cache-ops LVO fallback
+### How the cache calls are made
 
-`cache_ops.h`'s inline fast path (see *DMA cache maintenance* above) needs a
-private range opcode that only an Emu68 with the dcache extensions understands. Set
-`EMU68_FORCE_LVO_CACHE_OPS` to route `cache_pre_dma()`/`cache_post_dma()`
-through the plain exec LVO instead — exported the same way as the debug
-backend, via the installed `cmake/Emu68CommonCacheOps.cmake` module
-(`emu68_cache_ops_definitions()`):
+`cache_pre_dma()` and `cache_post_dma()` (see *DMA cache maintenance* above) go
+through exec's `CachePreDMA`/`CachePostDMA`, which the `68040.library` embedded
+in Emu68 patches to work on the range alone. That is
+`EMU68_FORCE_LVO_CACHE_OPS=ON`, the default and the setting of every release.
+`OFF` emits Emu68's private range opcode inline instead, for a comparison:
 
 ```sh
-cmake -S . -B build ... -DEMU68_FORCE_LVO_CACHE_OPS=ON   # default: OFF
+cmake -S . -B build ... -DEMU68_FORCE_LVO_CACHE_OPS=OFF   # default: ON
 ```
 
-Both settings are shipped release flavors: `ON` builds the standard archives
-that run on any Emu68 release; `OFF` (the default) builds the `-rangeops`
-archives, whose drivers gate device init on `emu68_has_dcache_range_ops()`
-(`emu68_features.h`) and refuse to load on firmware without the opcode.
+A component takes the option from the installed `cmake/Emu68CommonCacheOps.cmake`
+(`emu68_cache_ops_definitions()`). A build directory keeps the value it was first
+configured with: delete one from before 3.0 to get the new default.
 
-`ON` is a compatibility fallback, not a free one. Exec's
-`CachePreDMA`/`CachePostDMA` are patched by the `68040.library` embedded in
-the Emu68 image; without the dcache extensions that library walks the buffer
-one `cpushl dc,(An)` per 32-byte line in emulated 68k code, so callers that
-maintain cache per DMA buffer pay heavily. Measured end to end, an LVO build
-of the netdev `genet.device` moves 104/79 Mb/s TCP on such firmware versus
-698/477 Mb/s on an Emu68 with the extensions — see the stack README's
-*Cache-op routing* section.
+An inline call saves 25 to 80 ns. In the drivers that makes no difference that
+matters: on a CM4 and a Pi 5 the Ethernet, NVMe and USB throughput and the CPU load
+were the same with both (2027-01-02). Without the dcache extensions, on an Emu68
+before 26.0, `68040.library` walks the buffer in 68k code and exec's calls are slow.
